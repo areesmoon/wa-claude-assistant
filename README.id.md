@@ -106,6 +106,8 @@ Kirim ini ke nomor asisten:
 Foto dan dokumen yang kamu kirim disimpan di `~/wa-dispatch/logs/media/`, dan sesi mendapat path filenya.
 Untuk melihat sesi secara langsung: `tmux attach -t project-a` (keluar dengan Ctrl+B, lalu D).
 
+**Nomornya dipakai bareng bot lain?** WhatsApp mengirim setiap pesan ke semua perangkat tertaut, jadi kedua bot melihat chat kamu. Isi `DISPATCH_STRICT=1` di `data/dispatch/.env` (lalu `pm2 restart wa-dispatch`): cuma pesan berawalan `@project` atau balasan ke pesan project yang diambil; pesan lain didiamkan tanpa balasan. `@nama` yang tidak dikenal tetap dapat petunjuk, jadi beri bot satunya awalan sendiri (misal `!`). Chat grup selalu diabaikan.
+
 ## UI web
 
 Tiap instance punya halaman kecil untuk status tautan, QR, logout, dan kontak. Urutan kontak = prioritas: siapa
