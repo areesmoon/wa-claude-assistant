@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WA Gateway</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --ink:#1d2329; --mute:#6b7580; --line:#e3e6ea; --ok:#1a8f4c; --warn:#c77700; --bad:#c62f2f; --acc:#1f6feb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:760px; margin:0 auto; padding:20px 16px 40px; }
+  h1 { font-size:20px; margin:0 0 16px; display:flex; align-items:center; gap:10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .badge { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; font-size:13px; font-weight:600; background:#eef0f3; color:var(--mute); }
+  .badge::before { content:""; width:8px; height:8px; border-radius:50%; background:currentColor; }
+  .s-connected { background:#e5f5ec; color:var(--ok); }
+  .s-qr, .s-connecting { background:#fff3e0; color:var(--warn); }
+  .s-logged_out, .s-error { background:#fdeaea; color:var(--bad); }
+  .meta { color:var(--mute); font-size:13px; }
+  button { font:inherit; font-weight:600; border:1px solid var(--line); background:#fff; color:var(--ink); padding:8px 16px; border-radius:8px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:#c5cbd2; background:#fafbfc; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.danger { color:var(--bad); }
+  button.danger.armed { background:var(--bad); border-color:var(--bad); color:#fff; }
+  .qr { text-align:center; padding:8px 0 4px; }
+  .qr img { width:280px; max-width:100%; image-rendering:pixelated; border:1px solid var(--line); border-radius:8px; }
+  .qr ol { text-align:left; display:inline-block; margin:10px 0 0; padding-left:20px; color:var(--mute); font-size:14px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td, th { text-align:left; padding:6px 4px; border-bottom:1px solid var(--line); }
+  th { color:var(--mute); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.03em; }
+  pre { margin:0; font:12px/1.5 ui-monospace, Consolas, monospace; white-space:pre-wrap; word-break:break-word; color:#38414a; max-height:260px; overflow:auto; }
+  h2 { font-size:14px; margin:0 0 10px; color:var(--mute); text-transform:uppercase; letter-spacing:.04em; }
+  .hide { display:none !important; }
+  .msg { margin-top:10px; font-size:14px; }
+  .msg.err { color:var(--bad); }
+  select { font:inherit; font-size:14px; padding:6px 8px; border:1px solid var(--line); border-radius:8px; width:100%; background:#fff; }
+  input { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; min-width:0; flex:1; }
+  td input { width:100%; padding:5px 8px; font-size:14px; }
+  td.act { white-space:nowrap; text-align:right; }
+  td.act button { padding:4px 10px; font-size:13px; margin-left:4px; }
+  .tablewrap { overflow-x:auto; }
+  .tablewrap table { min-width:520px; }
+  .mono { font-family:ui-monospace, Consolas, monospace; font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>WA Gateway <span id="badge" class="badge" data-t="loading">loading…</span></h1>
+
+  <div id="tokenCard" class="card hide">
+    <h2>Token</h2>
+    <div class="row">
+      <input id="token" type="password" placeholder="GATEWAY_TOKEN" autocomplete="off">
+      <button class="primary" onclick="saveToken()" data-t="save">Save</button>
+    </div>
+    <div class="msg meta" data-t="tokenNote">The token is stored in this browser only.</div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <div>
+        <div id="account" style="font-weight:600">—</div>
+        <div id="meta" class="meta"></div>
+      </div>
+      <div class="row">
+        <button id="btnStart" class="primary" onclick="act('start')">Start</button>
+        <button id="btnStop" onclick="act('stop')">Stop</button>
+        <button id="btnLogout" class="danger" onclick="logout()">Logout</button>
+      </div>
+    </div>
+    <div id="qrBox" class="qr hide">
+      <img id="qr" alt="QR WhatsApp">
+      <div><ol>
+        <li data-t="qr1">Open WhatsApp on the phone</li>
+        <li data-t="qr2">Settings → Linked devices → Link a device</li>
+        <li data-t="qr3">Point the camera at this code (it changes every ~20 seconds)</li>
+      </ol></div>
+    </div>
+    <div id="msg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between; margin-bottom:10px">
+      <h2 style="margin:0" data-t="contacts">Registered contacts</h2>
+      <button id="btnAdd" onclick="startEdit('__new')" data-t="add">+ Add contact</button>
+    </div>
+    <div class="tablewrap">
+      <p class="meta" id="prioNote" style="display:none" data-th="prio"></p>
+      <table><thead><tr><th>#</th><th data-t="name">Name</th><th data-t="number">Number</th><th>Project</th><th></th></tr></thead><tbody id="contacts"></tbody></table>
+    </div>
+    <div id="cmsg" class="msg meta"></div>
+  </div>
+
+  <div class="card">
+    <h2 data-t="log">Gateway log</h2>
+    <pre id="log"></pre>
+  </div>
+</main>
+
+<script>
+const I18N = {
+  en: {
+    loading:'loading…', save:'Save', tokenNote:'The token is stored in this browser only.',
+    qr1:'Open WhatsApp on the phone', qr2:'Settings → Linked devices → Link a device', qr3:'Point the camera at this code (it changes every ~20 seconds)',
+    contacts:'Registered contacts', add:'+ Add contact', name:'Name', number:'Number', log:'Gateway log',
+    prio:'Order = report priority. A contact that names a project always gets that project\'s reports; a <b>*</b> contact (all projects) only gets them when nobody above it holds that project. Project: <b>*</b>, one name, or several separated by commas.',
+    st_stopped:'Stopped', st_connecting:'Connecting…', st_qr:'Waiting for QR scan', st_connected:'Connected', st_logged_out:'Logged out', st_error:'Failed',
+    badToken:'Wrong or missing token', savedSession:'Saved session (not connected yet)', noSession:'No session yet: Start, then scan the QR',
+    sendOn:'Sending on', sendOff:'Sending OFF', up:'process up {n} min',
+    up_prio:'Raise priority', down_prio:'Lower priority', edit:'Edit', del:'Delete', sure:'Sure?', noContacts:'No contacts yet',
+    pick:'Pick from recent chats… (or type below)', noRecent:'No chats recorded yet: type below', cancel:'Cancel', projPh:'* / project-a / project-a,project-b',
+    numHintCc:'Number may use 0…, +{cc}…, spaces or dashes; it is stored as {cc}…', numHint:'Type the full international number (e.g. 15551234567); spaces, + and dashes are fine',
+    hidden:'(number hidden by WhatsApp)', noName:'No name', already:' — already registered: {name} ({project})',
+    minAgo:'{n} min ago', hAgo:'{n} h ago', dAgo:'{n} d ago',
+    filled:'Filled from chat: {who}. You can change the name, then fill in the project and Save.',
+    cdefault:'Only contacts listed here are recorded and can be answered by the agent. Changes apply right away, no restart.',
+    saved:'Saved: {name} ({key})', moveFail:'Could not change the order: ', delConfirm:'Click "Sure?" to delete {who}. Their messages are no longer recorded after that.',
+    deleted:'Contact deleted.', notConnected:'Not reachable', starting:'Starting…', stopping:'Stopping…', stopped:'Stopped. Incoming messages are not recorded until you Start again.',
+    logoutSure:'Sure? Click again', logoutNote:'Logout unlinks this device from WhatsApp and deletes the session. You will have to scan a QR again.',
+  },
+  id: {
+    loading:'memuat…', save:'Simpan', tokenNote:'Token disimpan di browser ini saja.',
+    qr1:'Buka WhatsApp di HP', qr2:'Setelan → Perangkat tertaut → Tautkan perangkat', qr3:'Arahkan kamera ke kode ini (berganti tiap ±20 detik)',
+    contacts:'Kontak terdaftar', add:'+ Tambah kontak', name:'Nama', number:'Nomor', log:'Log gateway',
+    prio:'Urutan = prioritas laporan. Kontak yang menyebut project secara khusus selalu dapat laporan project itu; kontak <b>*</b> (semua project) cuma dapat kalau di atasnya belum ada yang memegang project itu. Project: <b>*</b>, satu nama, atau beberapa dipisah koma.',
+    st_stopped:'Berhenti', st_connecting:'Menyambung…', st_qr:'Menunggu scan QR', st_connected:'Terhubung', st_logged_out:'Logout', st_error:'Gagal',
+    badToken:'Token salah atau belum diisi', savedSession:'Sesi tersimpan (belum tersambung)', noSession:'Belum ada sesi — Start lalu scan QR',
+    sendOn:'Kirim pesan aktif', sendOff:'Kirim pesan MATI', up:'proses jalan {n} menit',
+    up_prio:'Naikkan prioritas', down_prio:'Turunkan prioritas', edit:'Edit', del:'Hapus', sure:'Yakin?', noContacts:'Belum ada kontak',
+    pick:'Pilih dari chat terbaru… (atau ketik manual di bawah)', noRecent:'Belum ada chat tercatat — ketik manual di bawah', cancel:'Batal', projPh:'* / project-a / project-a,project-b',
+    numHintCc:'Nomor boleh pakai 0…, +{cc}…, spasi atau strip; disimpan sebagai {cc}…', numHint:'Ketik nomor lengkap dengan kode negara (mis. 6281234567890); spasi, + dan strip boleh',
+    hidden:'(nomor disembunyikan WA)', noName:'Tanpa nama', already:' — sudah terdaftar: {name} ({project})',
+    minAgo:'{n} mnt lalu', hAgo:'{n} jam lalu', dAgo:'{n} hari lalu',
+    filled:'Terisi dari chat: {who}. Nama boleh diganti, lalu isi project dan Simpan.',
+    cdefault:'Cuma kontak di sini yang dicatat & bisa dibalas agen. Perubahan langsung berlaku tanpa restart.',
+    saved:'Tersimpan: {name} ({key})', moveFail:'Gagal ubah urutan: ', delConfirm:'Klik "Yakin?" untuk menghapus {who}. Pesannya tidak dicatat lagi setelah dihapus.',
+    deleted:'Kontak dihapus.', notConnected:'Tidak tersambung', starting:'Menyalakan…', stopping:'Menghentikan…', stopped:'Dihentikan. Pesan masuk tidak dicatat sampai Start lagi.',
+    logoutSure:'Yakin? Klik lagi', logoutNote:'Logout melepas perangkat ini dari WhatsApp dan menghapus sesi. Setelah itu harus scan QR ulang.',
+  },
+};
+let LANG = 'en', CC = '';
+const T = (k, v = {}) => (I18N[LANG][k] ?? I18N.en[k] ?? k).replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '');
+function applyLang() {
+  document.documentElement.lang = LANG;
+  document.querySelectorAll('[data-t]').forEach(e => { e.textContent = T(e.dataset.t); });
+  document.querySelectorAll('[data-th]').forEach(e => { e.innerHTML = T(e.dataset.th); });
+  if (!editing) csay(T('cdefault'));
+}
+const $ = id => document.getElementById(id);
+let token = localStorage.getItem('gwToken') || '';
+let busy = false, armTimer = null;
+
+function headers() { return token ? { authorization: 'Bearer ' + token } : {}; }
+function saveToken() { token = $('token').value.trim(); localStorage.setItem('gwToken', token); refresh(); }
+function say(t, err) { $('msg').textContent = t || ''; $('msg').className = 'msg' + (err ? ' err' : ''); }
+
+async function api(method, p) {
+  const r = await fetch(p, { method, headers: headers() });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { $('tokenCard').classList.remove('hide'); throw new Error(T('badToken')); }
+  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  $('tokenCard').classList.add('hide');
+  return j;
+}
+
+function render(s) {
+  const b = $('badge');
+  b.textContent = T('st_' + s.status);
+  b.className = 'badge s-' + s.status;
+  $('account').textContent = s.me ? (s.me.name || 'WhatsApp') + ' · ' + s.me.id.split(':')[0].split('@')[0] : (s.hasSession ? T('savedSession') : T('noSession'));
+  $('meta').textContent = T(s.sendEnabled ? 'sendOn' : 'sendOff') + ' · ' + T('up', { n: s.uptimeMin });
+  const running = s.status === 'connected' || s.status === 'connecting' || s.status === 'qr';
+  $('btnStart').disabled = busy || running;
+  $('btnStop').disabled = busy || !running;
+  $('btnLogout').disabled = busy || (!s.hasSession && s.status !== 'qr');
+  $('qrBox').classList.toggle('hide', !s.qr);
+  if (s.qr) $('qr').src = s.qr;
+  contacts = s.contacts;
+  if (!editing) renderContacts();
+  const pre = $('log'), atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+  pre.textContent = s.log.join('\n');
+  if (atEnd) pre.scrollTop = pre.scrollHeight;
+}
+// ---------- kontak ----------
+let contacts = [], editing = null, lastContactsHtml = '', delArmed = null, delTimer = null;
+function csay(t, err) { $('cmsg').textContent = t; $('cmsg').className = 'msg ' + (err ? 'err' : 'meta'); }
+
+function renderContacts() {
+  const rows = contacts.map((c, i) => editing === c.key ? editRow(c) : `
+    <tr>
+      <td>${i + 1}</td><td>${esc(c.name)}</td><td class="mono">${esc(c.key)}</td><td>${esc(c.project)}</td>
+      <td class="act">
+        <button ${i === 0 ? 'disabled' : ''} title="${T('up_prio')}" onclick="move(${attr(c.key)}, -1)">↑</button><button ${i === contacts.length - 1 ? 'disabled' : ''} title="${T('down_prio')}" onclick="move(${attr(c.key)}, 1)">↓</button>
+        <button onclick="startEdit(${attr(c.key)})">${T('edit')}</button>
+        <button class="danger ${delArmed === c.key ? 'armed' : ''}" onclick="del(${attr(c.key)})">${delArmed === c.key ? T('sure') : T('del')}</button>
+      </td>
+    </tr>`);
+  if (editing === '__new') rows.push(editRow({ key: '', name: '', project: '' }));
+  const html = rows.length ? rows.join('') : `<tr><td colspan="4" class="meta">${T('noContacts')}</td></tr>`;
+  if (html !== lastContactsHtml) { $('contacts').innerHTML = html; lastContactsHtml = html; }
+  $('btnAdd').disabled = !!editing;
+}
+function editRow(c) {
+  return `<tr><td colspan="5" style="border-bottom:0; padding-bottom:0">
+      <select id="e_pick" onchange="pickRecent(this.value)"><option value="">${T('pick')}</option></select>
+    </td></tr>
+    <tr>
+    <td></td>
+    <td><input id="e_name" value="${esc(c.name)}" placeholder="${T('name')}"></td>
+    <td><input id="e_key" class="mono" value="${esc(c.key)}" placeholder="${CC ? '0… / ' + CC + '…' : '15551234567'}"></td>
+    <td><input id="e_project" value="${esc(c.project)}" placeholder="${T('projPh')}"></td>
+    <td class="act"><button class="primary" onclick="saveContact()">${T('save')}</button><button onclick="cancelEdit()">${T('cancel')}</button></td>
+  </tr>`;
+}
+const attr = v => esc(JSON.stringify(v));
+
+function startEdit(key) {
+  editing = key; delArmed = null; csay(CC ? T('numHintCc', { cc: CC }) : T('numHint'));
+  renderContacts();
+  const f = $('e_name'); if (f) { f.focus(); f.closest('tr').addEventListener('keydown', e => { if (e.key === 'Enter') saveContact(); if (e.key === 'Escape') cancelEdit(); }); }
+  loadRecent();
+}
+
+// ---------- pilih dari chat terbaru ----------
+let recentList = [];
+const ago = t => {
+  if (!t) return '';
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 60 ? T('minAgo', { n: m }) : m < 1440 ? T('hAgo', { n: Math.round(m / 60) }) : T('dAgo', { n: Math.round(m / 1440) });
+};
+const showNum = k => k.endsWith('@lid') ? k + ' ' + T('hidden') : k;
+async function loadRecent() {
+  try { recentList = (await api('GET', '/api/recent')).list; } catch { recentList = []; }
+  const sel = $('e_pick'); if (!sel) return;
+  if (!recentList.length) { sel.options[0].textContent = T('noRecent'); sel.disabled = true; return; }
+  sel.insertAdjacentHTML('beforeend', recentList.map((r, i) => {
+    const mine = r.registered && r.registered.key === editing; // kontak yang sedang diedit tetap boleh dipilih
+    const reg = r.registered && !mine ? T('already', { name: r.registered.name, project: r.registered.project }) : '';
+    return `<option value="${i}" ${reg ? 'disabled' : ''}>${esc(r.name || T('noName'))} · ${esc(showNum(r.key))} · ${ago(r.last)}${esc(reg)}</option>`;
+  }).join(''));
+}
+function pickRecent(i) {
+  const r = recentList[i]; if (!r) return;
+  $('e_key').value = r.key;
+  if (r.name && !$('e_name').value.trim()) $('e_name').value = r.name;
+  $('e_project').focus();
+  csay(T('filled', { who: r.name || r.key }));
+}
+function cancelEdit() { editing = null; csay(T('cdefault')); renderContacts(); }
+
+async function saveContact() {
+  const body = { key: $('e_key').value, name: $('e_name').value, project: $('e_project').value };
+  if (editing !== '__new') body.oldKey = editing;
+  try {
+    const r = await fetch('/api/contacts', { method: 'POST', headers: { ...headers(), 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    editing = null; csay(T('saved', { name: body.name.trim(), key: j.key }));
+    await refresh();
+  } catch (e) { csay(e.message, true); }
+}
+
+async function move(key, dir) {
+  try {
+    const r = await fetch('/api/contacts/move', { method: 'POST', headers: { ...headers(), 'content-type': 'application/json' }, body: JSON.stringify({ key, dir }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
+    await refresh();
+  } catch (e) { csay(T('moveFail') + e.message, true); }
+}
+async function del(key) {
+  if (delArmed !== key) {
+    delArmed = key; renderContacts();
+    const c = contacts.find(x => x.key === key);
+    csay(T('delConfirm', { who: c ? c.name : key }));
+    clearTimeout(delTimer); delTimer = setTimeout(() => { delArmed = null; renderContacts(); }, 5000);
+    return;
+  }
+  clearTimeout(delTimer); delArmed = null;
+  try { await api('DELETE', '/api/contacts/' + encodeURIComponent(key)); csay(T('deleted')); }
+  catch (e) { csay(e.message, true); }
+  refresh();
+}
+
+const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+
+async function refresh() {
+  try { const st = await api('GET', '/api/status'); if ((st.lang || 'en') !== LANG || (st.countryCode || '') !== CC) { LANG = st.lang === 'id' ? 'id' : 'en'; CC = st.countryCode || ''; applyLang(); lastContactsHtml = ''; } document.getElementById('prioNote').style.display = st.dispatch ? '' : 'none'; if (st.instance) document.title = 'WA ' + st.instance; render(st); }
+  catch (e) { $('badge').textContent = T('notConnected'); $('badge').className = 'badge s-error'; say(e.message, true); }
+}
+
+async function act(what) {
+  busy = true; say(what === 'start' ? T('starting') : T('stopping'));
+  try { await api('POST', '/api/' + what); say(what === 'stop' ? T('stopped') : ''); }
+  catch (e) { say(e.message, true); }
+  busy = false; refresh();
+}
+
+// Logout perlu klik dua kali (tanpa dialog browser)
+function logout() {
+  const btn = $('btnLogout');
+  if (!btn.classList.contains('armed')) {
+    btn.classList.add('armed'); btn.textContent = T('logoutSure');
+    say(T('logoutNote'));
+    clearTimeout(armTimer);
+    armTimer = setTimeout(() => { btn.classList.remove('armed'); btn.textContent = 'Logout'; say(''); }, 5000);
+    return;
+  }
+  clearTimeout(armTimer); btn.classList.remove('armed'); btn.textContent = 'Logout';
+  act('logout');
+}
+
+applyLang();
+refresh();
+setInterval(() => { if (!busy) refresh(); }, 2000);
+</script>
+</body>
+</html>

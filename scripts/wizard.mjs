@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+// Helper for setup.sh: talks to a running instance (gateway / dispatch) over its local HTTP API.
+//   node scripts/wizard.mjs status <instance>                  -> prints {status, me, hasSession}
+//   node scripts/wizard.mjs link <instance> [timeoutSec]       -> shows the QR / pairing code in the terminal until linked
+//   node scripts/wizard.mjs add-contact <instance> <number> <name> <project>
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const [cmd, instance, ...rest] = process.argv.slice(2);
+if (!cmd || !instance) { console.error('usage: wizard.mjs status|link|add-contact <instance> ...'); process.exit(2); }
+const DATA = path.join(ROOT, 'data', instance);
+try { process.loadEnvFile(path.join(DATA, '.env')); } catch { /* defaults */ }
+const BASE = `http://127.0.0.1:${process.env.PORT || (instance === 'dispatch' ? 3921 : 3917)}`;
+const headers = { 'content-type': 'application/json', ...(process.env.GATEWAY_TOKEN ? { authorization: `Bearer ${process.env.GATEWAY_TOKEN}` } : {}) };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function api(method, p, body) {
+  const r = await fetch(BASE + p, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+async function waitUp(sec = 30) {
+  for (let i = 0; i < sec; i++) { try { return await api('GET', '/api/status'); } catch { await sleep(1000); } }
+  throw new Error(`${instance} is not answering on ${BASE} (check: pm2 logs wa-${instance})`);
+}
+
+try {
+  if (cmd === 'status') {
+    const s = await waitUp();
+    console.log(JSON.stringify({ status: s.status, me: s.me?.id || null, hasSession: s.hasSession }));
+  } else if (cmd === 'link') {
+    const end = Date.now() + Number(rest[0] || 300) * 1000;
+    let s = await waitUp();
+    if (s.status === 'connected') { console.log(`Already linked as ${s.me?.id.split(':')[0]}`); process.exit(0); }
+    if (s.status === 'stopped' || s.status === 'logged_out') await api('POST', '/api/start');
+    let shown = '';
+    while (Date.now() < end) {
+      await sleep(1500);
+      s = await api('GET', '/api/status');
+      if (s.status === 'connected') { console.log(`\nLinked as ${s.me?.id.split(':')[0].split('@')[0]} (${s.me?.name || ''})`); process.exit(0); }
+      if (s.status === 'stopped' || s.status === 'logged_out') { await api('POST', '/api/start'); continue; } // QR expired: new one
+      const code = fs.existsSync(path.join(DATA, 'pair-code.txt')) ? fs.readFileSync(path.join(DATA, 'pair-code.txt'), 'utf8').trim() : '';
+      const qr = !code && fs.existsSync(path.join(DATA, 'qr.txt')) ? fs.readFileSync(path.join(DATA, 'qr.txt'), 'utf8') : '';
+      const screen = code ? `Pairing code: ${code}\nOn the phone: WhatsApp > Linked devices > Link a device > Link with phone number instead, then type the code.`
+        : qr ? `${qr}\nOn the phone: WhatsApp > Settings > Linked devices > Link a device, then scan this code (it changes every ~20 s).`
+        : '';
+      if (screen && screen !== shown) { process.stdout.write('\x1b[2J\x1b[H' + screen + '\nWaiting for the link... (Ctrl+C to stop)\n'); shown = screen; }
+    }
+    console.error('Timed out waiting for the link. Run the step again.'); process.exit(1);
+  } else if (cmd === 'add-contact') {
+    const [number, name, project] = rest;
+    await waitUp();
+    const j = await api('POST', '/api/contacts', { key: number, name, project });
+    console.log(`Saved contact ${name} (${j.key}) -> ${project}`);
+  } else { console.error(`unknown command ${cmd}`); process.exit(2); }
+} catch (e) { console.error('Error:', e.message); process.exit(1); }

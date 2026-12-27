@@ -1,0 +1,21 @@
+{
+  "name": "wa-claude-assistant",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Control Claude Code sessions from WhatsApp: assistant number for commands and reports, optional work number for client chats, and a waker that starts sessions in tmux.",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "start": "pm2 start ecosystem.config.cjs",
+    "check": "node --check core/server.js && node --check core/gw-cli.js && node --check waker/waker.js && node --check scripts/wizard.mjs && bash -n setup.sh",
+    "setup": "bash setup.sh"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^7.2.3",
+    "pino": "^10.4.0",
+    "qrcode": "^1.5.4"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,178 @@
+# wa-claude-assistant
+
+Run [Claude Code](https://docs.claude.com/en/docs/claude-code) sessions on a server and control them from WhatsApp.
+
+- **Command any project from your phone.** Send `@project-a fix the failing test` to your assistant number. If no
+  session is running, one is started in tmux. It reads the command, does the work and reports back in the chat,
+  screenshots included.
+- **Let sessions answer your clients (optional).** Link the number you use with clients. Each client is tied to a
+  project, and that project's session reads their messages and replies with human-like typing delays. If you reply
+  by hand from your phone, the gateway holds back.
+- **Approve from chat.** Claude's permission dialogs ("Do you want to proceed?") are forwarded to WhatsApp with a
+  screenshot of the session. Answer `@project-a 1` or `@project-a n no, use the other file`.
+- **Housekeeping.** `@claude why is the disk full?` starts a server-maintenance session that closes itself when idle.
+  `rc on` gives you a Remote Control link (claude.ai) for a session. `close session` exits it.
+
+> WhatsApp access uses [Baileys](https://github.com/WhiskeySockets/Baileys), an unofficial library, not the
+> WhatsApp Business API. Accounts can be banned for spam-like use. There are per-hour send limits, but use numbers
+> you can afford to lose. This project is not affiliated with WhatsApp, Meta or Anthropic.
+
+## How it works
+
+```
+ you (phone) ──► assistant number ──► wa-dispatch ──► logs/<project>.events ──► Claude session (tmux "<project>")
+     ▲                                     ▲                    │                         │
+     └──────── reports, screenshots ◄──────┴── lapor.sh ◄───────┼─────────────────────────┘
+                                                                │ unread after 15 s?
+                                                      dispatch-waker: start/nudge the tmux session,
+                                                      forward permission dialogs, rc on/off, close session
+
+ client ──► work number ──► wa-gateway ──► logs/<project>.events ──► same project session ──► gw.js send
+```
+
+There is one codebase and three pm2 processes (`ecosystem.config.cjs`):
+
+| Process | Port | What it is |
+|---|---|---|
+| `wa-dispatch` | 3921 | The **assistant number**. It routes your messages to projects (`@project` prefix, quoting a report, or the last project you used) and sends the sessions' reports to you. |
+| `dispatch-waker` | – | It watches for commands nobody has read. It starts or nudges the project's tmux session, answers "Trust this folder?", relays permission dialogs, and handles `rc on/off` and `close session`. |
+| `wa-gateway` | 3917 | The **work number** (optional). It records chats from registered clients, simulates typing when replying, and keeps to a per-hour limit. |
+
+The sessions talk to these processes through small shell commands (`~/wa-dispatch/lapor.sh`,
+`~/wa-dispatch/wait-event.sh`, `~/wa-gateway/gw.js send ...`). Your global `~/.claude/CLAUDE.md` tells them how
+(the template is in `templates/claude-global.md`). A session runs a "waiter" in the background, so a new message
+wakes it immediately.
+
+## Requirements
+
+- A Linux server (any distro with apt, dnf, yum, pacman or zypper; tested on AlmaLinux 9).
+- **git**, **tmux**, **curl**, **Node.js ≥ 20.12**, **pm2**, **python3** (+ Pillow for screen screenshots).
+- **Claude Code**, logged in to your account.
+- Two WhatsApp numbers. One is the **assistant** (a spare number). The other is your **personal number**, which you
+  command from. A third, the **work number** used with clients, is optional.
+
+`setup.sh` checks all of these and offers to install whatever is missing.
+
+## Quick start
+
+```bash
+git clone https://github.com/areesmoon/wa-claude-assistant.git ~/wa-claude-assistant
+cd ~/wa-claude-assistant
+bash setup.sh
+```
+
+The wizard walks you through these steps. You can run it again at any time: it detects finished steps and
+lets you skip them.
+
+1. **Tools.** It installs whatever is missing: git, tmux, Node.js, pm2, Pillow and Claude Code.
+2. **Projects folder.** Pick where your repos live, e.g. `~/projects`, `/home/me/work` or `/root`. Every git repo
+   directly inside it becomes a project addressed as `@<folder-name>`. New repos are picked up within 30 seconds,
+   no restart needed.
+3. **Language, time zone, country code.** The language is for the assistant's own messages (`en` or `id`). The time
+   zone is for log timestamps. The country code lets you type local numbers like `0812…`.
+4. **Claude Code.** Log in once (`claude` in another terminal), then choose the permission mode for sessions the
+   waker starts (`default`, `acceptEdits` or `auto`).
+5. **Start.** It creates the links `~/wa-dispatch` and `~/wa-gateway` and starts `wa-dispatch` and
+   `dispatch-waker` with pm2.
+6. **Assistant number.** Link it by scanning a QR code printed in the terminal, or with an 8-letter pairing code
+   typed on the phone.
+7. **Your number.** Register your personal number as the owner (project `*` = all projects). Only registered
+   contacts can give commands.
+8. **Work number (optional).** Link it the same way, then add clients: number, name, project.
+9. **CLAUDE.md.** It adds the WhatsApp instructions block to `~/.claude/CLAUDE.md`.
+10. **Boot and test.** It runs `pm2 save` and `pm2 startup`, then sends a test message to your WhatsApp.
+
+Check everything later with `bash setup.sh doctor`.
+
+## Using it
+
+Send these to the assistant number:
+
+| Message | What happens |
+|---|---|
+| `@project-a add a dark mode toggle` | The project's session gets the command; it is started in tmux if needed. |
+| *(reply/quote a report)* `also on mobile` | The message goes to the project that sent the report. |
+| `and the footer too` *(no prefix)* | It goes to the project you used in the last 30 minutes (`DISPATCH_STICKY_MIN`). |
+| `@claude check disk space` | A server housekeeping session in `server/` (rules in `server/CLAUDE.md`). It closes after 30 idle minutes. |
+| `@project-a rc on` / `rc off` | Turns Remote Control on or off for that session, and replies with the claude.ai link. |
+| `@project-a close session` (`force`) | Exits Claude and closes the tmux session. It waits until the session is idle, unless you add `force`. |
+| `@project-a 2` / `@project-a ya` / `@project-a n use the staging DB` | Answers a forwarded permission dialog. A "No" choice can carry an instruction. |
+
+Photos and documents you send are saved to `~/wa-dispatch/logs/media/`, and the session gets the file path.
+To watch a session live, run `tmux attach -t project-a` (detach with Ctrl+B, then D).
+
+## Web UI
+
+Each instance has a small page for its link status, QR code, logout and contacts. Contacts are listed in priority
+order: who receives which project's reports. It only listens on 127.0.0.1, so open it through an SSH tunnel:
+
+```bash
+ssh -L 3921:127.0.0.1:3921 -L 3917:127.0.0.1:3917 user@your-server
+# assistant: http://localhost:3921    work number: http://localhost:3917
+```
+
+Contacts are stored in `data/<instance>/contacts.json`. A contact's `project` can be `*`, one name, or a list like
+`project-a,project-b`. Changes apply right away.
+
+## Configuration
+
+Settings live in `data/dispatch/.env` and `data/gateway/.env`. The wizard creates them from
+`dispatch/.env.example` and `gateway/.env.example`, where every setting is commented. These are the important ones:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `PROJECTS_DIR` | home folder | Every git repo directly inside it is a project. |
+| `DISPATCH_PROJECTS` | – | Extra project names that are not git repos. |
+| `WAKER_PROJECT_DIRS` | – | `name:/path,...` for projects outside `PROJECTS_DIR`. |
+| `ASSISTANT_LANG` | `en` | Language of the bot's messages and web UI: `en` or `id`. |
+| `TIMEZONE` | system | IANA time zone for log timestamps. |
+| `COUNTRY_CODE` | – | Turns local numbers (`0…`) into international ones. |
+| `WAKER_PERMISSION_MODE` | `default` | `--permission-mode` for the sessions the waker starts. |
+| `WAKER_GRACE_SEC` | 15 | How long a command may stay unread before the waker steps in. |
+| `WAKER_MAX_PER_DAY` | 20 | Maximum automatic wake-ups per project per day. |
+| `WAKER_AUTO_RC` | 0 | `1` = new sessions start with Remote Control on. |
+| `SERVER_PROJECT` | `claude` | Name of the housekeeping project. Leave it empty to turn it off. |
+| `WAKER_IDLE_CLOSE` | `claude:30` | Closes idle sessions, e.g. `claude:30,project-a:120`. |
+| `WAKER_RELAY_PERMISSION` | 1 | Forward permission dialogs to chat. |
+| `MAX_PER_HOUR` | 20 (gateway) | Outgoing message limit per project per hour. |
+| `DEBOUNCE_*`, `TYPE_*`, `GAP_*` | see file | How long the gateway waits before reacting, and how long it "types". |
+| `GATEWAY_TOKEN` | – | Required if you change `HOST` from 127.0.0.1. |
+| `PAIR_PHONE` | – | Link with a pairing code instead of a QR code. |
+
+Restart after editing: `pm2 restart wa-dispatch dispatch-waker` (or `wa-gateway`).
+
+## Commands for sessions
+
+```bash
+bash ~/wa-dispatch/lapor.sh <project> "text"              # report to the owner (--image file.png "caption")
+bash ~/wa-dispatch/wait-event.sh <project>                # exits when a command arrives
+node ~/wa-dispatch/gw.js read|log <project> [n]           # mark read / history
+bash ~/wa-gateway/wait-event.sh <project>                 # exits when a client writes
+node ~/wa-gateway/gw.js read|log|send <project> ...       # client chat (send: --image, --doc, --to, --split, --stdin)
+```
+
+## Files
+
+```
+setup.sh            setup wizard (and `setup.sh doctor`)
+core/               WhatsApp server (Baileys + HTTP API + web UI), CLI, waiter, project list, messages (i18n.js)
+dispatch/ gateway/  per-instance entry points; ~/wa-dispatch and ~/wa-gateway link here
+waker/              dispatch-waker + tmux screenshot helper
+server/             working folder of the @claude housekeeping session (put server-specific notes in CLAUDE.local.md)
+templates/          block for ~/.claude/CLAUDE.md
+scripts/            wizard helper, optional browser-login.sh (log in to a site once for Playwright MCP), legacy migration
+data/<instance>/    .env, auth/, logs/, contacts.json (never committed)
+```
+
+## Security notes
+
+- The HTTP APIs listen on 127.0.0.1 by default. Do not expose them without `GATEWAY_TOKEN`.
+- `data/*/auth/` is a logged-in WhatsApp session. Treat it like a password.
+- Sessions can only send to registered contacts. The work number never accepts commands; only assistant contacts
+  can command sessions.
+- With `WAKER_PERMISSION_MODE=auto` or `acceptEdits`, anyone holding your phone can make Claude change code.
+  Keep `default` if you are unsure.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Code comments are partly in Indonesian.
