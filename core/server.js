@@ -4,6 +4,7 @@
 // Claude. Kontak dengan "project": "*" dipakai semua project. Pesan masuk diarahkan ke project lewat:
 //   1) awalan "@<project>" (mis. "@project-a cek log"), 2) membalas (quote) pesan dari project itu,
 //   3) project terakhir yang dipakai dalam DISPATCH_STICKY_MIN menit (enak untuk kirim foto susulan).
+// DISPATCH_STRICT=1: cuma 1) dan 2); pesan lain didiamkan tanpa balasan petunjuk (nomor dipakai bareng bot lain).
 // Pesan keluar otomatis diawali "@<project>" di baris pertama. Project yang sah: DISPATCH_PROJECTS.
 //
 // MASUK : pesan dari kontak di contacts.json ditulis ke
@@ -62,6 +63,7 @@ const CFG = {
   projectsEnv: [...env('DISPATCH_PROJECTS', '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean),
     ...(env('DISPATCH', '0') === '1' && env('SERVER_PROJECT', 'claude') ? [env('SERVER_PROJECT', 'claude').toLowerCase()] : [])],
   stickyMs: num('DISPATCH_STICKY_MIN', 30) * 60000,
+  strict: env('DISPATCH_STRICT', '0') === '1',
 };
 
 const LOGS = path.join(DIR, 'logs');
@@ -217,6 +219,7 @@ function routeDispatch(key, contact, msg, text) {
   }
   const q = quotedId(msg.message);
   if (q && sentMap[q] && serves(contact, sentMap[q])) { sticky[key] = { project: sentMap[q], at: Date.now() }; return { project: sentMap[q], text }; }
+  if (CFG.strict) return { project: null, reason: t('noPrefix'), quiet: true };
   const st = sticky[key];
   if (st && Date.now() - st.at < CFG.stickyMs && serves(contact, st.project)) { st.at = Date.now(); return { project: st.project, text }; }
   const own = contactProjects(contact);
@@ -416,7 +419,7 @@ http.createServer(async (req, res) => {
         qr: status === 'qr' && qrText ? await QRCode.toDataURL(qrText, { width: 320, margin: 2 }) : null,
         hasSession: fs.existsSync(path.join(AUTH_DIR, 'creds.json')),
         sendEnabled: CFG.sendEnabled,
-        dispatch: CFG.dispatch, instance: path.basename(DIR), lang: currentLang(), countryCode: String(process.env.COUNTRY_CODE || '').replace(/\D/g, ''),
+        dispatch: CFG.dispatch, instance: path.basename(DIR), lang: currentLang(), strict: CFG.strict, countryCode: String(process.env.COUNTRY_CODE || '').replace(/\D/g, ''),
         uptimeMin: Math.round((Date.now() - startedAt) / 60000),
         contacts: Object.entries(contacts).map(([key, c]) => ({ key, name: c.name, project: c.project })),
         log: fs.existsSync(outFile) ? fs.readFileSync(outFile, 'utf8').trimEnd().split('\n').slice(-15) : [],
@@ -670,7 +673,8 @@ async function start() {
         if (msg.message?.reactionMessage) continue; // reaksi emoji tidak diteruskan
         const r = routeDispatch(key, c, msg, text);
         if (!r.project) {
-          append('_unrouted.log', `[${stamp()}] ${c.name}: ${oneLine(text || mediaKind(msg.message)[0] || '[pesan lain]')} (${r.reason})`);
+          append('_unrouted.log', `[${stamp()}] ${c.name}: ${oneLine(text || mediaKind(msg.message)[0] || '[pesan lain]')} (${r.reason}${r.quiet ? ', strict' : ''})`);
+          if (r.quiet) continue; // mode ketat: diam, mungkin pesan untuk bot lain
           const mine = contactProjects(c).includes('*') ? CFG.projects : contactProjects(c);
           const list = mine.length ? mine.map(x => '@' + x).join(', ') : '@project';
           const hint = t('unrouted', { reason: r.reason, example: mine.find(x => x !== '*') || 'project', list });
