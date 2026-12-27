@@ -98,8 +98,8 @@ Kirim ini ke nomor asisten:
 | `footernya juga` *(tanpa awalan)* | Masuk ke project yang kamu pakai dalam 30 menit terakhir (`DISPATCH_STICKY_MIN`). |
 | `@claude cek sisa disk` | Sesi perawatan server di `server/` (aturannya di `server/CLAUDE.md`). Ditutup setelah 30 menit diam. |
 | `@project-a rc on` / `rc off` | Menyalakan atau mematikan Remote Control sesi itu, lalu membalas dengan link claude.ai. |
-| `@project-a tutup sesi` (`paksa`) | Keluar dari Claude dan menutup sesi tmux. Menunggu sesinya diam dulu, kecuali ditambah `paksa`. Versi Inggris: `close session` (`force`). |
-| `@project-a lanjut sesi` / `lanjut sesi daftar` / `lanjut sesi 2` | Melanjutkan percakapan lama setelah `tutup sesi` (`claude --resume`): yang terbaru, daftar bernomor, atau nomor 2 dari daftar itu. Versi Inggris: `resume`, `resume list`, `resume 2`. |
+| `@project-a tutup sesi` (`paksa`) | Keluar dari Claude dan menutup sesi tmux; percakapannya tetap tersimpan dan bisa dilanjutkan. Menunggu sesinya diam dulu, kecuali ditambah `paksa`. Versi Inggris: `stop session` / `close session` (`force`). |
+| `@project-a lanjut sesi` / `lanjut sesi daftar` / `lanjut sesi 2` | Melanjutkan percakapan lama setelah `tutup sesi` (`claude --resume`): yang terbaru, daftar bernomor, atau nomor 2 dari daftar itu. Versi Inggris: `resume session`, `resume list`, `resume 2`. |
 | `@project-a buka sesi` | Membuka sesi baru yang cuma menunggu perintah. Versi Inggris: `start session`. |
 | `@project-a 2` / `@project-a ya` / `@project-a n pakai DB staging` | Menjawab dialog izin yang diteruskan. Pilihan "No" bisa ditambah arahan. |
 

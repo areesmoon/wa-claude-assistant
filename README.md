@@ -98,8 +98,8 @@ Send these to the assistant number:
 | `and the footer too` *(no prefix)* | It goes to the project you used in the last 30 minutes (`DISPATCH_STICKY_MIN`). |
 | `@claude check disk space` | A server housekeeping session in `server/` (rules in `server/CLAUDE.md`). It closes after 30 idle minutes. |
 | `@project-a rc on` / `rc off` | Turns Remote Control on or off for that session, and replies with the claude.ai link. |
-| `@project-a close session` (`force`) | Exits Claude and closes the tmux session. It waits until the session is idle, unless you add `force`. |
-| `@project-a resume` / `resume list` / `resume 2` | Continues a past conversation after `close session` (`claude --resume`): the newest, a numbered list, or number 2 from it. |
+| `@project-a stop session` or `close session` (`force`) | Exits Claude and closes the tmux session; the conversation is kept and can be resumed. It waits until the session is idle, unless you add `force`. |
+| `@project-a resume session` / `resume list` / `resume 2` | Continues a past conversation after `close session` (`claude --resume`): the newest, a numbered list, or number 2 from it. |
 | `@project-a start session` | Opens a new session that just waits for commands. |
 | `@project-a 2` / `@project-a ya` / `@project-a n use the staging DB` | Answers a forwarded permission dialog. A "No" choice can carry an instruction. |
 

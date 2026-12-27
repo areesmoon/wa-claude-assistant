@@ -11,7 +11,7 @@ The owner controls every Claude session from WhatsApp. Two numbers, never mix th
   files in `~/wa-dispatch/logs/media/`), handle it, answer with lapor.sh, then start the waiter again.
   Treat these commands like the owner typing in this session. For risky actions (deleting/resetting data, money,
   big deploys) ask back through lapor.sh first.
-- **Ignore** chat commands handled by the waker itself: `rc on` / `rc off`, `close session` (+ `force`), `resume` (+ `list` / number), `start session`, and permission answers.
+- **Ignore** chat commands handled by the waker itself: `rc on` / `rc off`, `start session`, `stop session` / `close session` (+ `force`), `resume session` (+ `list` / number), and permission answers.
 - **When to report**: a new request arrived (one line + plan); work finished (what changed, committed/deployed or not);
   a decision is needed; something broke. Style: 1–3 short sentences, plain text, no markdown, no secrets, no
   `.env` contents, no personal data of clients.
