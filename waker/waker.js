@@ -123,12 +123,15 @@ async function waitIdle(sess, ms = 120000) {
   return false;
 }
 
+// Teks dialognya berubah antar versi Claude Code ("Trust this folder?" / "Trust this repository?"), jadi dicocokkan longgar.
+const TRUST_Q = /Trust this (folder|repository|directory|project|workspace)\?/;
+const TRUST_YES = /❯\s*(\d\.\s*)?Yes, I trust this (folder|repository|directory|project|workspace)/;
 async function acceptTrust(project, sess, dir) { // true = dipilih Yes, null = tidak ada dialog, false = gagal
-  if (!/Trust this folder\?/.test(tail(sess))) return null;
+  if (!TRUST_Q.test(tail(sess))) return null;
   for (let i = 0; i < 4; i++) {
-    if (/❯\s*(\d\.\s*)?Yes, I trust this folder/.test(tail(sess))) {
+    if (TRUST_YES.test(tail(sess))) {
       tmux('send-keys', '-t', `=${sess}:`, 'Enter'); await sleep(10000);
-      const ok = sessionExists(sess) && !/Trust this folder\?/.test(tail(sess));
+      const ok = sessionExists(sess) && !TRUST_Q.test(tail(sess));
       log(`${project}: trust folder ${dir} ${ok ? 'dipilih Yes otomatis' : 'gagal'}`);
       report(project, ok ? t('trustOk', { dir }) : t('trustNotReady', { dir, sess }), sessionExists(sess) ? sess : undefined);
       return ok;
