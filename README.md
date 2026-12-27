@@ -106,6 +106,8 @@ Send these to the assistant number:
 Photos and documents you send are saved to `~/wa-dispatch/logs/media/`, and the session gets the file path.
 To watch a session live, run `tmux attach -t project-a` (detach with Ctrl+B, then D).
 
+**Sharing the number with another bot?** WhatsApp sends every message to every linked device, so both bots see your chats. Set `DISPATCH_STRICT=1` in `data/dispatch/.env` (then `pm2 restart wa-dispatch`): only messages starting with `@project`, or replies to a project's message, are taken; anything else is ignored without a reply. An unknown `@name` still gets a hint, so give the other bot its own prefix (for example `!`). Group chats are always ignored.
+
 ## Web UI
 
 Each instance has a small page for its link status, QR code, logout and contacts. Contacts are listed in priority
