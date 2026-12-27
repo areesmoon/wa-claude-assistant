@@ -13,7 +13,8 @@ Jalankan sesi [Claude Code](https://docs.claude.com/en/docs/claude-code) di serv
 - **Izin lewat chat.** Dialog izin Claude ("Do you want to proceed?") diteruskan ke WhatsApp beserta screenshot
   layar sesinya. Jawab `@project-a 1` atau `@project-a n jangan, pakai file yang lain`.
 - **Urusan server.** `@claude kenapa disk penuh?` membuka sesi khusus perawatan server yang menutup sendiri kalau
-  diam. `rc on` memberi link Remote Control (claude.ai) untuk sebuah sesi. `tutup sesi` mengakhirinya.
+  diam. `rc on` memberi link Remote Control (claude.ai) untuk sebuah sesi. `tutup sesi` mengakhirinya, `lanjut sesi`
+  membuka lagi percakapannya.
 
 > Akses WhatsApp memakai [Baileys](https://github.com/WhiskeySockets/Baileys), library tidak resmi, bukan WhatsApp
 > Business API. Akun bisa diblokir kalau dipakai seperti spam. Sudah ada batas kirim per jam, tapi tetap pakai nomor
@@ -27,7 +28,7 @@ Jalankan sesi [Claude Code](https://docs.claude.com/en/docs/claude-code) di serv
      └──────── laporan, screenshot ◄────┴── lapor.sh ◄───────┼────────────────────────┘
                                                              │ belum dibaca setelah 15 dtk?
                                                    dispatch-waker: buat/colek sesi tmux,
-                                                   teruskan dialog izin, rc on/off, tutup sesi
+                                                   teruskan dialog izin, rc on/off, tutup/lanjut sesi
 
  klien ──► nomor kerja ──► wa-gateway ──► logs/<project>.events ──► sesi project yang sama ──► gw.js send
 ```
@@ -37,7 +38,7 @@ Ada satu kode dan tiga proses pm2 (`ecosystem.config.cjs`):
 | Proses | Port | Isinya |
 |---|---|---|
 | `wa-dispatch` | 3921 | **Nomor asisten**. Mengarahkan pesanmu ke project (awalan `@project`, membalas/quote laporan, atau project terakhir yang kamu pakai) dan mengirim laporan sesi ke kamu. |
-| `dispatch-waker` | – | Mengawasi perintah yang belum dibaca siapa pun. Membuat atau mencolek sesi tmux project, menjawab "Trust this folder?", meneruskan dialog izin, dan menangani `rc on/off` serta `tutup sesi`. |
+| `dispatch-waker` | – | Mengawasi perintah yang belum dibaca siapa pun. Membuat atau mencolek sesi tmux project, menjawab "Trust this folder?", meneruskan dialog izin, dan menangani `rc on/off`, `tutup sesi`, `lanjut sesi`, serta `buka sesi`. |
 | `wa-gateway` | 3917 | **Nomor kerja** (opsional). Mencatat chat dari klien terdaftar, mensimulasikan ngetik saat membalas, dan menjaga batas kirim per jam. |
 
 Sesi berbicara dengan proses-proses itu lewat perintah shell kecil (`~/wa-dispatch/lapor.sh`,
@@ -98,6 +99,8 @@ Kirim ini ke nomor asisten:
 | `@claude cek sisa disk` | Sesi perawatan server di `server/` (aturannya di `server/CLAUDE.md`). Ditutup setelah 30 menit diam. |
 | `@project-a rc on` / `rc off` | Menyalakan atau mematikan Remote Control sesi itu, lalu membalas dengan link claude.ai. |
 | `@project-a tutup sesi` (`paksa`) | Keluar dari Claude dan menutup sesi tmux. Menunggu sesinya diam dulu, kecuali ditambah `paksa`. Versi Inggris: `close session` (`force`). |
+| `@project-a lanjut sesi` / `lanjut sesi daftar` / `lanjut sesi 2` | Melanjutkan percakapan lama setelah `tutup sesi` (`claude --resume`): yang terbaru, daftar bernomor, atau nomor 2 dari daftar itu. Versi Inggris: `resume`, `resume list`, `resume 2`. |
+| `@project-a buka sesi` | Membuka sesi baru yang cuma menunggu perintah. Versi Inggris: `start session`. |
 | `@project-a 2` / `@project-a ya` / `@project-a n pakai DB staging` | Menjawab dialog izin yang diteruskan. Pilihan "No" bisa ditambah arahan. |
 
 Foto dan dokumen yang kamu kirim disimpan di `~/wa-dispatch/logs/media/`, dan sesi mendapat path filenya.

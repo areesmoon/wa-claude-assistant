@@ -23,7 +23,7 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { projectList } from '../core/projects.js';
-import { t, stamp } from '../core/i18n.js';
+import { t, stamp, when } from '../core/i18n.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));            // kode waker (pane-shot.py)
 const DATA = path.resolve(process.env.WA_DATA || path.join(DIR, '..', 'data', 'dispatch')); // data instance dispatch
@@ -100,11 +100,17 @@ const RC_OFF = /^(rc|remote(?:[ -]?control)?)\s+(off|mati|matikan|nonaktif|nonak
 // "tutup sesi" (+ "paksa" = tetap ditutup walau sesi sedang kerja). Ditangani waker, sesi Claude mengabaikannya.
 // English: "close session" / "end session" / "session off" (+ "force").
 const CLOSE = /^(tutup|matikan|akhiri|kill|stop|close|end)\s+(sesi|session)(\s+(paksa|force))?$|^(sesi|session)\s+(off|tutup|mati|close)(\s+(paksa|force))?$/i;
+// "resume" / "resume session" / "lanjut sesi" (+ nomor dari daftar, atau "list"/"daftar"): buka lagi percakapan lama.
+// "start session" / "new session" / "buka sesi" / "sesi baru": buka sesi baru (tanpa perintah). Ditangani waker.
+const RESUME = /^(?:resume(?:\s+session)?|continue\s+session|lanjut(?:kan)?\s+sesi)(?:\s+(\d+|list|daftar|ls))?$/i;
+const START = /^(?:(?:start|new|open|buka|mulai)\s+(?:sesi|session)(?:\s+(?:baru|new))?|sesi\s+baru)$/i;
 const rcCommand = t => {
   t = t.trim().replace(/[.!?]+$/, '');
   if (RC_ON.test(t)) return 'on';
   if (RC_OFF.test(t)) return 'off';
   if (CLOSE.test(t)) return /\s(paksa|force)$/i.test(t) ? 'close-force' : 'close';
+  const r = t.match(RESUME); if (r) return 'resume:' + (r[1] || '').toLowerCase();
+  if (START.test(t)) return 'start';
   return null;
 };
 const pane = sess => tmux('capture-pane', '-p', '-t', `=${sess}:`).stdout || '';
@@ -133,8 +139,9 @@ async function acceptTrust(project, sess, dir) { // true = dipilih Yes, null = t
   lapor(project, t('trustFail', { p: project, sess }), sess);
   return false;
 }
-async function startSession(project, sess, dir) {
-  const r = tmux('new-session', '-d', '-s', sess, '-c', dir, '-x', '200', '-y', '50', `claude --permission-mode ${CFG.permissionMode}`);
+async function startSession(project, sess, dir, resumeId) {
+  // resumeId = id percakapan lama (claude --resume), kosong = sesi baru
+  const r = tmux('new-session', '-d', '-s', sess, '-c', dir, '-x', '200', '-y', '50', `claude${resumeId ? ' --resume ' + resumeId : ''} --permission-mode ${CFG.permissionMode}`);
   if (r.status !== 0) { log(`${project}: gagal buat tmux:`, r.stderr.trim()); lapor(project, t('tmuxFail', { err: r.stderr.trim() })); return false; }
   await sleep(12000); // tunggu tampilan claude siap
   // Folder yang belum pernah dibuka Claude menanyakan "Trust this folder?" (default "No, exit"). Kalau langsung diketik + Enter,
@@ -187,8 +194,61 @@ async function closeSession(project, force, quiet) {
   log(`${project}: tutup sesi ${ok ? 'ok' : 'gagal'}${force ? ' (paksa)' : ''}`);
 }
 
+// ---------- resume / start lewat chat ----------
+// Percakapan Claude tersimpan di ~/.claude/projects/<folder dengan / dan . jadi ->/<id>.jsonl
+function pastSessions(dir, max = 10) {
+  const d = path.join(os.homedir(), '.claude', 'projects', dir.replace(/[^a-zA-Z0-9]/g, '-'));
+  let files = [];
+  try { files = fs.readdirSync(d).filter(f => f.endsWith('.jsonl')).map(f => ({ f: path.join(d, f), id: f.slice(0, -6), at: fs.statSync(path.join(d, f)).mtimeMs })); } catch { return []; }
+  files.sort((a, b) => b.at - a.at);
+  const out = [];
+  for (const x of files) {
+    if (out.length >= max) break;
+    // judul: nama dari /rename (custom-title) > judul otomatis (ai-title) > pesan pertama
+    let custom = '', ai = '', first = '';
+    for (const l of fs.readFileSync(x.f, 'utf8').split('\n')) {
+      try {
+        if (l.includes('"type":"custom-title"')) custom = JSON.parse(l).customTitle || custom;
+        else if (l.includes('"type":"ai-title"')) ai = JSON.parse(l).aiTitle || ai;
+        else if (!first && l.includes('"type":"user"')) { const c = JSON.parse(l).message?.content; if (typeof c === 'string') first = c; }
+      } catch { /* baris rusak */ }
+    }
+    if (!custom && !ai && !first) continue; // tanpa percakapan
+    out.push({ id: x.id, at: x.at, title: (custom || ai || first).replace(/\s+/g, ' ').slice(0, 70) });
+  }
+  return out;
+}
+async function resumeSession(project, arg) {
+  const sess = project, dir = projectDir(project), list = pastSessions(dir);
+  if (arg === 'list' || arg === 'daftar' || arg === 'ls') {
+    lapor(project, list.length ? t('resumeList', { p: project, items: list.map((x, i) => `${i + 1}. ${x.title} (${when(x.at)})`) }) : t('resumeNone', { p: project }));
+    return;
+  }
+  if (sessionExists(sess)) { lapor(project, t('resumeRunning', { p: project }), sess); return; }
+  if (!fs.existsSync(dir)) { lapor(project, t('noDir', { dir })); return; }
+  const pick = arg ? list[Number(arg) - 1] : list[0];
+  if (!pick) { lapor(project, list.length ? t('resumeBadNum', { p: project, n: list.length }) : t('resumeNone', { p: project })); return; }
+  const st = state[project]; st.freshAt = Date.now(); st.wokeAt = Date.now(); save();
+  if (!await startSession(project, sess, dir, pick.id)) return;
+  await typeKeys(sess, t('resumePrompt', { p: project }));
+  log(`${project}: resume ${pick.id}`);
+  lapor(project, t('resumed', { p: project, title: pick.title, when: when(pick.at), sess }));
+}
+async function startCmd(project) {
+  const sess = project, dir = projectDir(project);
+  if (sessionExists(sess)) { lapor(project, t('startRunning', { p: project, sess })); return; }
+  if (!fs.existsSync(dir)) { lapor(project, t('noDir', { dir })); return; }
+  const st = state[project]; st.freshAt = Date.now(); st.wokeAt = Date.now(); save();
+  if (!await startSession(project, sess, dir)) return;
+  await typeKeys(sess, t('startPrompt', { p: project }));
+  log(`${project}: sesi baru dibuka dari chat`);
+  lapor(project, t('started', { p: project, sess }));
+}
+
 async function remoteControl(project, mode) {
   if (mode === 'close' || mode === 'close-force') return closeSession(project, mode === 'close-force');
+  if (mode.startsWith('resume:')) return resumeSession(project, mode.slice(7));
+  if (mode === 'start') return startCmd(project);
   const sess = project, dir = projectDir(project);
   if (sessionExists(sess) && isRemoteServer(sess)) { lapor(project, t('rcServer', { p: project })); return; }
   let fresh = false;
@@ -353,7 +413,7 @@ async function tick() {
         const picks = msgs.map((m, i) => (!cmds[i] && dlg) ? matchChoice(dlg, m) : null);
         picks.forEach((pk, i) => { if (pk) cmds[i] = 'perm:' + pk.n; });
         for (let i = 0; i < cmds.length; i++) if (cmds[i]?.startsWith('perm:')) await answerPermission(p, cmds[i].slice(5), picks[i]?.extra || '').catch(e => log(`${p}: izin error`, e.message));
-        else if (cmds[i]) { const c = cmds[i]; log(`${p}: perintah ${c.startsWith('close') ? 'tutup sesi' : 'rc ' + c}`); await remoteControl(p, c).catch(e => log(`${p}: rc error`, e.message)); }
+        else if (cmds[i]) { const c = cmds[i]; log(`${p}: perintah ${c.startsWith('close') ? 'tutup sesi' : /^(resume|start)/.test(c) ? c : 'rc ' + c}`); await remoteControl(p, c).catch(e => log(`${p}: rc error`, e.message)); }
         if (cmds.some(c => !c)) other = true;
       }
       if (other) { st.lastEventAt = Date.now(); if (!st.pendingSince) st.pendingSince = Date.now(); }

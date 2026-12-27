@@ -13,7 +13,8 @@ Run [Claude Code](https://docs.claude.com/en/docs/claude-code) sessions on a ser
 - **Approve from chat.** Claude's permission dialogs ("Do you want to proceed?") are forwarded to WhatsApp with a
   screenshot of the session. Answer `@project-a 1` or `@project-a n no, use the other file`.
 - **Housekeeping.** `@claude why is the disk full?` starts a server-maintenance session that closes itself when idle.
-  `rc on` gives you a Remote Control link (claude.ai) for a session. `close session` exits it.
+  `rc on` gives you a Remote Control link (claude.ai) for a session. `close session` exits it, `resume` brings the
+  conversation back.
 
 > WhatsApp access uses [Baileys](https://github.com/WhiskeySockets/Baileys), an unofficial library, not the
 > WhatsApp Business API. Accounts can be banned for spam-like use. There are per-hour send limits, but use numbers
@@ -27,7 +28,7 @@ Run [Claude Code](https://docs.claude.com/en/docs/claude-code) sessions on a ser
      └──────── reports, screenshots ◄──────┴── lapor.sh ◄───────┼─────────────────────────┘
                                                                 │ unread after 15 s?
                                                       dispatch-waker: start/nudge the tmux session,
-                                                      forward permission dialogs, rc on/off, close session
+                                                      forward permission dialogs, rc on/off, close/resume
 
  client ──► work number ──► wa-gateway ──► logs/<project>.events ──► same project session ──► gw.js send
 ```
@@ -37,7 +38,7 @@ There is one codebase and three pm2 processes (`ecosystem.config.cjs`):
 | Process | Port | What it is |
 |---|---|---|
 | `wa-dispatch` | 3921 | The **assistant number**. It routes your messages to projects (`@project` prefix, quoting a report, or the last project you used) and sends the sessions' reports to you. |
-| `dispatch-waker` | – | It watches for commands nobody has read. It starts or nudges the project's tmux session, answers "Trust this folder?", relays permission dialogs, and handles `rc on/off` and `close session`. |
+| `dispatch-waker` | – | It watches for commands nobody has read. It starts or nudges the project's tmux session, answers "Trust this folder?", relays permission dialogs, and handles `rc on/off`, `close session`, `resume` and `start session`. |
 | `wa-gateway` | 3917 | The **work number** (optional). It records chats from registered clients, simulates typing when replying, and keeps to a per-hour limit. |
 
 The sessions talk to these processes through small shell commands (`~/wa-dispatch/lapor.sh`,
@@ -98,6 +99,8 @@ Send these to the assistant number:
 | `@claude check disk space` | A server housekeeping session in `server/` (rules in `server/CLAUDE.md`). It closes after 30 idle minutes. |
 | `@project-a rc on` / `rc off` | Turns Remote Control on or off for that session, and replies with the claude.ai link. |
 | `@project-a close session` (`force`) | Exits Claude and closes the tmux session. It waits until the session is idle, unless you add `force`. |
+| `@project-a resume` / `resume list` / `resume 2` | Continues a past conversation after `close session` (`claude --resume`): the newest, a numbered list, or number 2 from it. |
+| `@project-a start session` | Opens a new session that just waits for commands. |
 | `@project-a 2` / `@project-a ya` / `@project-a n use the staging DB` | Answers a forwarded permission dialog. A "No" choice can carry an instruction. |
 
 Photos and documents you send are saved to `~/wa-dispatch/logs/media/`, and the session gets the file path.

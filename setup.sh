@@ -247,6 +247,8 @@ ${B}Done.${N}
                                  @claude <server question>    housekeeping session in $R/server
                                  rc on / rc off               Remote Control for the project's session
                                  close session [force]        exit Claude and close its tmux session
+                                 resume [list|N]              continue a past conversation (claude --resume)
+                                 start session                open a fresh session that waits for commands
   Watch a session:               tmux attach -t <project>     (detach: Ctrl+B then D)
   Web UI (contacts, QR):         ssh -L 3921:127.0.0.1:3921 -L 3917:127.0.0.1:3917 user@server
                                  then open http://localhost:3921 (assistant) / http://localhost:3917 (work)

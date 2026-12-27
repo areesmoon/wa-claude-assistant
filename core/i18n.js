@@ -38,6 +38,15 @@ const M = {
     loop: v => `The session ${v.p} I just created has exited again; I stopped trying so it does not loop. Check claude in ${v.dir}, then send the command again.`,
     wokeFresh: v => `Session ${v.p} was not running, starting it (tmux ${v.sess}${v.autoRc ? ', Remote Control on' : ', send "rc on" if you want Remote Control'}). One moment.`,
     wokeNudge: v => `Session ${v.p} was not waiting for commands, nudging it (tmux ${v.sess}).`,
+    resumeList: v => `Past conversations of ${v.p} (newest first):\n${v.items.join('\n')}\nReply "@${v.p} resume <number>" to continue one, or "@${v.p} resume" for the newest.`,
+    resumeNone: v => `No past conversations found for ${v.p}. Send "@${v.p} start session" to open a new one.`,
+    resumeBadNum: v => `There is no conversation with that number (1-${v.n}). See "@${v.p} resume list".`,
+    resumeRunning: v => `Session ${v.p} is still running, so there is nothing to resume. To switch to an older conversation, send "close session" first, then "resume list".`,
+    resumed: v => `Session ${v.p} continued: "${v.title}" (${v.when}), tmux ${v.sess}.`,
+    resumePrompt: v => `This conversation was resumed from WhatsApp. Start the waiter(s) again in the background: bash ~/wa-dispatch/wait-event.sh ${v.p} (timeout 7200000), plus bash ~/wa-gateway/wait-event.sh ${v.p} if this project answers clients. Then wait for commands; no report needed.`,
+    startRunning: v => `Session ${v.p} is already running (tmux ${v.sess}).`,
+    started: v => `New session ${v.p} opened (tmux ${v.sess}). It is waiting for your commands.`,
+    startPrompt: v => `Session opened from WhatsApp, no task yet. Start the waiter in the background: bash ~/wa-dispatch/wait-event.sh ${v.p} (timeout 7200000), plus bash ~/wa-gateway/wait-event.sh ${v.p} if this project answers clients. Then wait for commands; no report needed.`,
     prompt: v => `New command from the owner via WhatsApp (wa-dispatch) for project ${v.p}${v.server ? ' (server housekeeping, follow CLAUDE.md in this folder)' : ''}. Read it: node ~/wa-dispatch/gw.js read ${v.p} then node ~/wa-dispatch/gw.js log ${v.p} 30 (newest at the bottom, files in ~/wa-dispatch/logs/media/). Handle it following the wa-dispatch section of the global CLAUDE.md and the project CLAUDE.md, and answer with bash ~/wa-dispatch/lapor.sh ${v.p} "...". Then run the waiter in the background: bash ~/wa-dispatch/wait-event.sh ${v.p} (timeout 7200000) and run it again every time it finishes.`,
   },
   id: {
@@ -74,6 +83,15 @@ const M = {
     loop: v => `Sesi ${v.p} yang barusan saya buat sudah keluar lagi, saya berhenti mencoba supaya tidak loop. Cek claude di ${v.dir}, lalu kirim perintahnya lagi.`,
     wokeFresh: v => `Sesi ${v.p} lagi gak aktif, saya bangunkan (tmux ${v.sess}${v.autoRc ? ', Remote Control nyala' : ', kirim "rc on" kalau mau Remote Control'}), tunggu sebentar.`,
     wokeNudge: v => `Sesi ${v.p} gak lagi nunggu perintah, saya colek (tmux ${v.sess}).`,
+    resumeList: v => `Percakapan lama ${v.p} (terbaru di atas):\n${v.items.join('\n')}\nBalas "@${v.p} lanjut sesi <nomor>" untuk melanjutkan, atau "@${v.p} lanjut sesi" untuk yang terbaru.`,
+    resumeNone: v => `Belum ada percakapan lama di ${v.p}. Kirim "@${v.p} buka sesi" untuk sesi baru.`,
+    resumeBadNum: v => `Nomor itu gak ada (1-${v.n}). Lihat "@${v.p} lanjut sesi daftar".`,
+    resumeRunning: v => `Sesi ${v.p} masih jalan, jadi gak perlu dilanjutkan. Kalau mau pindah ke percakapan lama, kirim "tutup sesi" dulu, lalu "lanjut sesi daftar".`,
+    resumed: v => `Sesi ${v.p} dilanjutkan: "${v.title}" (${v.when}), tmux ${v.sess}.`,
+    resumePrompt: v => `Percakapan ini dilanjutkan lewat WhatsApp. Jalankan lagi penunggu di background: bash ~/wa-dispatch/wait-event.sh ${v.p} (timeout 7200000), plus bash ~/wa-gateway/wait-event.sh ${v.p} kalau project ini membalas klien. Lalu tunggu perintah, tidak perlu lapor.`,
+    startRunning: v => `Sesi ${v.p} sudah jalan (tmux ${v.sess}).`,
+    started: v => `Sesi baru ${v.p} sudah dibuka (tmux ${v.sess}), tinggal kirim perintah.`,
+    startPrompt: v => `Sesi dibuka lewat WhatsApp, belum ada tugas. Jalankan penunggu di background: bash ~/wa-dispatch/wait-event.sh ${v.p} (timeout 7200000), plus bash ~/wa-gateway/wait-event.sh ${v.p} kalau project ini membalas klien. Lalu tunggu perintah, tidak perlu lapor.`,
     prompt: v => `Ada perintah baru dari user lewat wa-dispatch untuk project ${v.p}${v.server ? ' (urusan server, ikuti CLAUDE.md di folder ini)' : ''}. Baca: node ~/wa-dispatch/gw.js read ${v.p} lalu node ~/wa-dispatch/gw.js log ${v.p} 30 (perintah terbaru di bawah, foto di ~/wa-dispatch/logs/media/). Kerjakan sesuai CLAUDE.md global bagian wa-dispatch dan CLAUDE.md project, jawab lewat bash ~/wa-dispatch/lapor.sh ${v.p} "...". Setelah itu jalankan penunggu di background: bash ~/wa-dispatch/wait-event.sh ${v.p} (timeout 7200000) dan jalankan lagi setiap selesai.`,
   },
 };
@@ -86,3 +104,5 @@ export function t(key, vars = {}) {
 
 // Timestamps in logs: TIMEZONE (IANA name, e.g. Asia/Jakarta), default = system time zone.
 export const stamp = () => new Date().toLocaleString('sv-SE', process.env.TIMEZONE ? { timeZone: process.env.TIMEZONE } : {});
+// Tanggal singkat untuk daftar percakapan: "2026-12-27 20:15"
+export const when = ms => new Date(ms).toLocaleString('sv-SE', process.env.TIMEZONE ? { timeZone: process.env.TIMEZONE } : {}).slice(0, 16);
