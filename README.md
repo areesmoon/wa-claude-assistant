@@ -1,5 +1,7 @@
 # wa-claude-assistant
 
+**English** | [Bahasa Indonesia](README.id.md)
+
 Run [Claude Code](https://docs.claude.com/en/docs/claude-code) sessions on a server and control them from WhatsApp.
 
 - **Command any project from your phone.** Send `@project-a fix the failing test` to your assistant number. If no
