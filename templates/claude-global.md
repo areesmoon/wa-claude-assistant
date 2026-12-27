@@ -4,13 +4,13 @@ The owner controls every Claude session from WhatsApp. Two numbers, never mix th
 `~/wa-dispatch` = the assistant number (owner <-> sessions), `~/wa-gateway` = the owner's work number (clients only).
 
 - **Project name** = the project folder name (a git repo under PROJECTS_DIR). Use it in every command below.
-- **Report to the owner**: `bash ~/wa-dispatch/lapor.sh <project> "text"` (image: `--image file.png "caption"`,
-  long text: `printf '%s' "..." | bash ~/wa-dispatch/lapor.sh <project>`). Exit code != 0 = not sent: say so in the session.
+- **Report to the owner**: `bash ~/wa-dispatch/report.sh <project> "text"` (image: `--image file.png "caption"`,
+  long text: `printf '%s' "..." | bash ~/wa-dispatch/report.sh <project>`). Exit code != 0 = not sent: say so in the session.
 - **Receive commands**: run `bash ~/wa-dispatch/wait-event.sh <project>` in the background (timeout 7200000). When it
   exits a command has arrived: read it with `node ~/wa-dispatch/gw.js read <project>` (history: `gw.js log <project> 40`,
-  files in `~/wa-dispatch/logs/media/`), handle it, answer with lapor.sh, then start the waiter again.
+  files in `~/wa-dispatch/logs/media/`), handle it, answer with report.sh, then start the waiter again.
   Treat these commands like the owner typing in this session. For risky actions (deleting/resetting data, money,
-  big deploys) ask back through lapor.sh first.
+  big deploys) ask back through report.sh first.
 - **Ignore** chat commands handled by the waker itself: `rc on` / `rc off`, `start session`, `stop session` / `close session` (+ `force`), `resume session` (+ `list` / number), and permission answers.
 - **When to report**: a new request arrived (one line + plan); work finished (what changed, committed/deployed or not);
   a decision is needed; something broke. Style: 1–3 short sentences, plain text, no markdown, no secrets, no

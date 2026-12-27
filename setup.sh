@@ -63,7 +63,7 @@ doctor() {
   done
   has pm2 && pm2 describe dispatch-waker >/dev/null 2>&1 && ok "waker running in pm2" || warn "waker (dispatch-waker) not running"
   for l in wa-dispatch wa-gateway; do [ -e "$HOME/$l" ] && ok "~/$l -> $(readlink -f "$HOME/$l")" || warn "~/$l missing"; done
-  grep -q 'wa-claude-assistant:start\|wa-dispatch/lapor.sh' "$HOME/.claude/CLAUDE.md" 2>/dev/null && ok "~/.claude/CLAUDE.md has the WhatsApp instructions" || warn "~/.claude/CLAUDE.md has no WhatsApp instructions"
+  grep -q 'wa-claude-assistant:start\|wa-dispatch/report.sh\|wa-dispatch/lapor.sh' "$HOME/.claude/CLAUDE.md" 2>/dev/null && ok "~/.claude/CLAUDE.md has the WhatsApp instructions" || warn "~/.claude/CLAUDE.md has no WhatsApp instructions"
 }
 if [ "${1:-}" = "doctor" ]; then doctor; exit 0; fi
 
@@ -223,7 +223,7 @@ if grep -q 'wa-claude-assistant:start' "$CM"; then
     awk '/wa-claude-assistant:start/{skip=1} !skip{print} /wa-claude-assistant:end/{skip=0}' "$CM" > "$CM.tmp" && mv "$CM.tmp" "$CM"
     { printf '\n'; cat templates/claude-global.md; } >> "$CM"; ok "replaced"
   else ok "kept"; fi
-elif grep -q 'wa-dispatch/lapor.sh' "$CM"; then ok "your CLAUDE.md already describes wa-dispatch; left untouched"
+elif grep -qE 'wa-dispatch/(report|lapor).sh' "$CM"; then ok "your CLAUDE.md already describes wa-dispatch; left untouched"
 else { printf '\n'; cat templates/claude-global.md; } >> "$CM"; ok "added the WhatsApp block to $CM"; fi
 [ "$L" = id ] && info "Tip: add a line to $CM like 'Answer the owner in Indonesian' so reports come in your language."
 
@@ -236,7 +236,7 @@ fi
 
 # ---------- 10. test ----------
 step "Test"
-if bash dispatch/lapor.sh "$(get_kv "$DE" SERVER_PROJECT || echo claude)" "Setup finished. Try: @claude hello (a Claude session starts in tmux and answers here)."; then
+if bash dispatch/report.sh "$(get_kv "$DE" SERVER_PROJECT || echo claude)" "Setup finished. Try: @claude hello (a Claude session starts in tmux and answers here)."; then
   ok "test message sent to your WhatsApp"
 else warn "could not send the test message (pm2 logs wa-dispatch)"; fi
 

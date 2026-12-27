@@ -27,7 +27,7 @@ import { t, stamp, when } from '../core/i18n.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));            // kode waker (pane-shot.py)
 const DATA = path.resolve(process.env.WA_DATA || path.join(DIR, '..', 'data', 'dispatch')); // data instance dispatch
-const LAPOR = path.join(DIR, '..', 'dispatch', 'lapor.sh');
+const REPORT = path.join(DIR, '..', 'dispatch', 'report.sh');
 try { process.loadEnvFile(path.join(DATA, '.env')); } catch { /* opsional */ }
 const env = (k, d) => (process.env[k] ?? '') === '' ? d : process.env[k];
 const CFG = {
@@ -70,14 +70,14 @@ async function api(p, method = 'GET') {
   return r.json();
 }
 // sess diisi = ikut kirim screenshot layar tmux sesi itu (untuk laporan kendala)
-function lapor(project, text, sess) {
+function report(project, text, sess) {
   let args = [project, text];
   if (sess) {
     const img = path.join(LOGS, 'media', `pane-${project}.png`);
     try { fs.mkdirSync(path.dirname(img), { recursive: true }); } catch { /* */ }
     if (spawnSync('python3', [path.join(DIR, 'pane-shot.py'), sess, img]).status === 0) args = [project, '--image', img, text];
   }
-  const r = spawnSync('bash', [LAPOR, ...args], { encoding: 'utf8' });
+  const r = spawnSync('bash', [REPORT, ...args], { encoding: 'utf8' });
   if (r.status !== 0) log(`gagal lapor ${project}:`, (r.stderr || '').trim());
 }
 const tmux = (...a) => spawnSync('tmux', a, { encoding: 'utf8' });
@@ -130,25 +130,25 @@ async function acceptTrust(project, sess, dir) { // true = dipilih Yes, null = t
       tmux('send-keys', '-t', `=${sess}:`, 'Enter'); await sleep(10000);
       const ok = sessionExists(sess) && !/Trust this folder\?/.test(tail(sess));
       log(`${project}: trust folder ${dir} ${ok ? 'dipilih Yes otomatis' : 'gagal'}`);
-      lapor(project, ok ? t('trustOk', { dir }) : t('trustNotReady', { dir, sess }), sessionExists(sess) ? sess : undefined);
+      report(project, ok ? t('trustOk', { dir }) : t('trustNotReady', { dir, sess }), sessionExists(sess) ? sess : undefined);
       return ok;
     }
     tmux('send-keys', '-t', `=${sess}:`, 'Down'); await sleep(400);
   }
   log(`${project}: dialog trust folder tidak bisa dipilih`);
-  lapor(project, t('trustFail', { p: project, sess }), sess);
+  report(project, t('trustFail', { p: project, sess }), sess);
   return false;
 }
 async function startSession(project, sess, dir, resumeId) {
   // resumeId = id percakapan lama (claude --resume), kosong = sesi baru
   const r = tmux('new-session', '-d', '-s', sess, '-c', dir, '-x', '200', '-y', '50', `claude${resumeId ? ' --resume ' + resumeId : ''} --permission-mode ${CFG.permissionMode}`);
-  if (r.status !== 0) { log(`${project}: gagal buat tmux:`, r.stderr.trim()); lapor(project, t('tmuxFail', { err: r.stderr.trim() })); return false; }
+  if (r.status !== 0) { log(`${project}: gagal buat tmux:`, r.stderr.trim()); report(project, t('tmuxFail', { err: r.stderr.trim() })); return false; }
   await sleep(12000); // tunggu tampilan claude siap
   // Folder yang belum pernah dibuka Claude menanyakan "Trust this folder?" (default "No, exit"). Kalau langsung diketik + Enter,
   // sesinya keluar lalu dibuat ulang terus (loop 26 Des). Atas permintaan user (26 Des): pilih "Yes" otomatis untuk folder
   // project di CFG.root, lalu lapor + screenshot. Gagal memilih = lapor, sesi dibiarkan menunggu.
   if (await acceptTrust(project, sess, dir) === false) return false;
-  if (!sessionExists(sess)) { log(`${project}: sesi langsung keluar setelah dibuat`); lapor(project, t('exitedAtStart', { p: project, dir })); return false; }
+  if (!sessionExists(sess)) { log(`${project}: sesi langsung keluar setelah dibuat`); report(project, t('exitedAtStart', { p: project, dir })); return false; }
   return true;
 }
 
@@ -176,9 +176,9 @@ async function openRc(sess) {  // hasil: 'menu' (RC sudah nyala, menu terbuka) |
 
 async function closeSession(project, force, quiet) {
   const sess = project;
-  if (!sessionExists(sess)) { lapor(project, t('closeNone', { p: project })); log(`${project}: tutup sesi (sudah tidak ada)`); return; }
+  if (!sessionExists(sess)) { report(project, t('closeNone', { p: project })); log(`${project}: tutup sesi (sudah tidak ada)`); return; }
   if (!force && !isRemoteServer(sess) && !await waitIdle(sess, 60000)) {
-    lapor(project, t('closeBusy', { p: project }), sess);
+    report(project, t('closeBusy', { p: project }), sess);
     log(`${project}: tutup sesi ditunda (sibuk)`); return;
   }
   if (!isRemoteServer(sess)) { // keluar baik-baik dulu (Remote Control ikut putus), baru tmux-nya dimatikan
@@ -190,7 +190,7 @@ async function closeSession(project, force, quiet) {
   const ok = !sessionExists(sess);
   const st = state[project]; if (st) { st.pendingSince = 0; st.freshAt = 0; save(); }
   if (quiet && ok) { log(`${project}: ${quiet}`); return; }
-  lapor(project, ok ? t('closeOk', { p: project }) : t('closeFail', { p: project, sess }), ok ? undefined : sess);
+  report(project, ok ? t('closeOk', { p: project }) : t('closeFail', { p: project, sess }), ok ? undefined : sess);
   log(`${project}: tutup sesi ${ok ? 'ok' : 'gagal'}${force ? ' (paksa)' : ''}`);
 }
 
@@ -221,28 +221,28 @@ function pastSessions(dir, max = 10) {
 async function resumeSession(project, arg) {
   const sess = project, dir = projectDir(project), list = pastSessions(dir);
   if (arg === 'list' || arg === 'daftar' || arg === 'ls') {
-    lapor(project, list.length ? t('resumeList', { p: project, items: list.map((x, i) => `${i + 1}. ${x.title} (${when(x.at)})`) }) : t('resumeNone', { p: project }));
+    report(project, list.length ? t('resumeList', { p: project, items: list.map((x, i) => `${i + 1}. ${x.title} (${when(x.at)})`) }) : t('resumeNone', { p: project }));
     return;
   }
-  if (sessionExists(sess)) { lapor(project, t('resumeRunning', { p: project }), sess); return; }
-  if (!fs.existsSync(dir)) { lapor(project, t('noDir', { dir })); return; }
+  if (sessionExists(sess)) { report(project, t('resumeRunning', { p: project }), sess); return; }
+  if (!fs.existsSync(dir)) { report(project, t('noDir', { dir })); return; }
   const pick = arg ? list[Number(arg) - 1] : list[0];
-  if (!pick) { lapor(project, list.length ? t('resumeBadNum', { p: project, n: list.length }) : t('resumeNone', { p: project })); return; }
+  if (!pick) { report(project, list.length ? t('resumeBadNum', { p: project, n: list.length }) : t('resumeNone', { p: project })); return; }
   const st = state[project]; st.freshAt = Date.now(); st.wokeAt = Date.now(); save();
   if (!await startSession(project, sess, dir, pick.id)) return;
   await typeKeys(sess, t('resumePrompt', { p: project }));
   log(`${project}: resume ${pick.id}`);
-  lapor(project, t('resumed', { p: project, title: pick.title, when: when(pick.at), sess }));
+  report(project, t('resumed', { p: project, title: pick.title, when: when(pick.at), sess }));
 }
 async function startCmd(project) {
   const sess = project, dir = projectDir(project);
-  if (sessionExists(sess)) { lapor(project, t('startRunning', { p: project, sess })); return; }
-  if (!fs.existsSync(dir)) { lapor(project, t('noDir', { dir })); return; }
+  if (sessionExists(sess)) { report(project, t('startRunning', { p: project, sess })); return; }
+  if (!fs.existsSync(dir)) { report(project, t('noDir', { dir })); return; }
   const st = state[project]; st.freshAt = Date.now(); st.wokeAt = Date.now(); save();
   if (!await startSession(project, sess, dir)) return;
   await typeKeys(sess, t('startPrompt', { p: project }));
   log(`${project}: sesi baru dibuka dari chat`);
-  lapor(project, t('started', { p: project, sess }));
+  report(project, t('started', { p: project, sess }));
 }
 
 async function remoteControl(project, mode) {
@@ -250,31 +250,31 @@ async function remoteControl(project, mode) {
   if (mode.startsWith('resume:')) return resumeSession(project, mode.slice(7));
   if (mode === 'start') return startCmd(project);
   const sess = project, dir = projectDir(project);
-  if (sessionExists(sess) && isRemoteServer(sess)) { lapor(project, t('rcServer', { p: project })); return; }
+  if (sessionExists(sess) && isRemoteServer(sess)) { report(project, t('rcServer', { p: project })); return; }
   let fresh = false;
   if (!sessionExists(sess)) {
-    if (mode === 'off') { lapor(project, t('rcOffNoSession', { p: project })); return; }
-    if (!fs.existsSync(dir)) { lapor(project, t('noDir', { dir })); return; }
+    if (mode === 'off') { report(project, t('rcOffNoSession', { p: project })); return; }
+    if (!fs.existsSync(dir)) { report(project, t('noDir', { dir })); return; }
     if (!await startSession(project, sess, dir)) return;
     fresh = true;
   }
-  if (!await waitIdle(sess)) { lapor(project, t('rcBusy', { p: project, mode }), sess); return; }
+  if (!await waitIdle(sess)) { report(project, t('rcBusy', { p: project, mode }), sess); return; }
   let r = await openRc(sess);
   const link = rcLink(sess);
   if (mode === 'on') {
     if (r === 'menu') { await selectMenu(sess, 'Continue') || tmux('send-keys', '-t', `=${sess}:`, 'Escape'); }
     const ok = r !== 'unknown';
-    lapor(project, ok ? t('rcOn', { p: project, already: r === 'menu', fresh, link }) : t('rcOnUnknown', { p: project, sess }), sess);
+    report(project, ok ? t('rcOn', { p: project, already: r === 'menu', fresh, link }) : t('rcOnUnknown', { p: project, sess }), sess);
     log(`${project}: rc on ${r}${fresh ? ' (sesi baru)' : ''}`);
     return;
   }
   // off
   const wasOff = r === 'enabled';            // barusan malah ternyalakan → tadinya mati, matikan lagi
   if (wasOff) r = await openRc(sess);
-  if (r !== 'menu') { tmux('send-keys', '-t', `=${sess}:`, 'Escape'); lapor(project, t('rcOffMenuFail', { p: project, sess }), sess); log(`${project}: rc off gagal (${r})`); return; }
+  if (r !== 'menu') { tmux('send-keys', '-t', `=${sess}:`, 'Escape'); report(project, t('rcOffMenuFail', { p: project, sess }), sess); log(`${project}: rc off gagal (${r})`); return; }
   const ok = await selectMenu(sess, 'Disconnect this session') && /Remote Control disconnected/.test(tail(sess, 10));
   if (!ok) tmux('send-keys', '-t', `=${sess}:`, 'Escape');
-  lapor(project, ok ? t(wasOff ? 'rcOffAlready' : 'rcOffOk', { p: project }) : t('rcOffFail', { p: project, sess }), sess);
+  report(project, ok ? t(wasOff ? 'rcOffAlready' : 'rcOffOk', { p: project }) : t('rcOffFail', { p: project, sess }), sess);
   log(`${project}: rc off ${ok ? 'ok' : 'gagal'}${wasOff ? ' (tadinya mati)' : ''}`);
 }
 
@@ -321,11 +321,11 @@ async function relayPermission(project, sess) {
   if (!d || st.permSig === d.sig) return;
   st.permSig = d.sig; save();
   log(`${project}: dialog izin dikirim ke chat`);
-  lapor(project, t('permAsk', { p: project, q: d.q, opts: d.opts, first: d.list[0]?.key || 1, noKey: (d.list.find(o => /^no\b/i.test(o.text)) || {}).key || 'n' }), sess);
+  report(project, t('permAsk', { p: project, q: d.q, opts: d.opts, first: d.list[0]?.key || 1, noKey: (d.list.find(o => /^no\b/i.test(o.text)) || {}).key || 'n' }), sess);
 }
 async function answerPermission(project, choice, extra = '') {
   const sess = project;
-  if (!sessionExists(sess) || !permDialog(sess)) { lapor(project, t('permGone', { p: project })); return; }
+  if (!sessionExists(sess) || !permDialog(sess)) { report(project, t('permGone', { p: project })); return; }
   tmux('send-keys', '-t', `=${sess}:`, choice); await sleep(3000);
   const still = permDialog(sess);
   log(`${project}: izin dijawab ${choice}${still ? ' (dialog masih ada)' : ''}`);
@@ -334,7 +334,7 @@ async function answerPermission(project, choice, extra = '') {
     tmux('send-keys', '-t', `=${sess}:`, '-l', extra); await sleep(500); tmux('send-keys', '-t', `=${sess}:`, 'Enter');
     log(`${project}: arahan setelah No diketik`);
   }
-  if (still) lapor(project, t('permStill', { choice }), sess);
+  if (still) report(project, t('permStill', { choice }), sess);
 }
 const lastPane = {}; // isi layar terakhir per sesi (cuma di memori)
 // Sesi diam (tidak sibuk & layar tidak berubah) lebih dari batas -> keluar baik-baik + tmux ditutup.
@@ -352,10 +352,10 @@ async function checkIdle(p) {
 async function wake(project) {
   const st = state[project];
   const dir = projectDir(project);
-  if (!fs.existsSync(dir)) { log(`${project}: folder ${dir} tidak ada`); lapor(project, t('wakeNoDir', { dir })); return; }
+  if (!fs.existsSync(dir)) { log(`${project}: folder ${dir} tidak ada`); report(project, t('wakeNoDir', { dir })); return; }
   if (st.day !== today()) { st.day = today(); st.wakes = 0; }
   if (st.wakes >= CFG.maxPerDay) {
-    if (!st.limitNoticed) { lapor(project, t('limit', { max: CFG.maxPerDay, p: project })); st.limitNoticed = true; }
+    if (!st.limitNoticed) { report(project, t('limit', { max: CFG.maxPerDay, p: project })); st.limitNoticed = true; }
     if (!st.limitLogged) { log(`${project}: batas harian habis`); st.limitLogged = true; save(); }
     return;
   }
@@ -364,7 +364,7 @@ async function wake(project) {
   const sess = project; // nama sesi tmux = nama folder project
   let fresh = false;
   if (sessionExists(sess) && isRemoteServer(sess)) {
-    lapor(project, t('wakeRcServer', { p: project }));
+    report(project, t('wakeRcServer', { p: project }));
     log(`${project}: sesi claude remote-control (server), tidak bisa diketik`);
     return;
   }
@@ -375,7 +375,7 @@ async function wake(project) {
   if (!sessionExists(sess)) {
     // Sesi baru yang dibuat < 5 menit lalu sudah hilang lagi: jangan dibuat ulang terus, tunggu perintah baru
     if (st.freshAt && Date.now() - st.freshAt < 5 * 60000 && !((st.lastEventAt || 0) > st.freshAt)) {
-      if (!st.loopNoticed) { st.loopNoticed = true; log(`${project}: sesi baru hilang lagi, berhenti mencoba`); lapor(project, t('loop', { p: project, dir })); }
+      if (!st.loopNoticed) { st.loopNoticed = true; log(`${project}: sesi baru hilang lagi, berhenti mencoba`); report(project, t('loop', { p: project, dir })); }
       st.pendingSince = 0; save(); return;
     }
     st.freshAt = Date.now(); st.loopNoticed = false; save();
@@ -383,7 +383,7 @@ async function wake(project) {
     fresh = true;
     if (CFG.autoRc) { await typeKeys(sess, '/remote-control'); await sleep(6000); }
   }
-  lapor(project, fresh ? t('wokeFresh', { p: project, sess, autoRc: CFG.autoRc }) : t('wokeNudge', { p: project, sess }));
+  report(project, fresh ? t('wokeFresh', { p: project, sess, autoRc: CFG.autoRc }) : t('wokeNudge', { p: project, sess }));
   const prompt = t('prompt', { p: project, server: project === CFG.serverProject });
   tmux('send-keys', '-t', `=${sess}:`, '-l', prompt);
   await sleep(500);

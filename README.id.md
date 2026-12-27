@@ -25,7 +25,7 @@ Jalankan sesi [Claude Code](https://docs.claude.com/en/docs/claude-code) di serv
 ```
  kamu (HP) ──► nomor asisten ──► wa-dispatch ──► logs/<project>.events ──► sesi Claude (tmux "<project>")
      ▲                                  ▲                    │                        │
-     └──────── laporan, screenshot ◄────┴── lapor.sh ◄───────┼────────────────────────┘
+     └──────── laporan, screenshot ◄────┴── report.sh ◄──────┼────────────────────────┘
                                                              │ belum dibaca setelah 15 dtk?
                                                    dispatch-waker: buat/colek sesi tmux,
                                                    teruskan dialog izin, rc on/off, tutup/lanjut sesi
@@ -41,7 +41,7 @@ Ada satu kode dan tiga proses pm2 (`ecosystem.config.cjs`):
 | `dispatch-waker` | – | Mengawasi perintah yang belum dibaca siapa pun. Membuat atau mencolek sesi tmux project, menjawab "Trust this folder?", meneruskan dialog izin, dan menangani `rc on/off`, `tutup sesi`, `lanjut sesi`, serta `buka sesi`. |
 | `wa-gateway` | 3917 | **Nomor kerja** (opsional). Mencatat chat dari klien terdaftar, mensimulasikan ngetik saat membalas, dan menjaga batas kirim per jam. |
 
-Sesi berbicara dengan proses-proses itu lewat perintah shell kecil (`~/wa-dispatch/lapor.sh`,
+Sesi berbicara dengan proses-proses itu lewat perintah shell kecil (`~/wa-dispatch/report.sh`,
 `~/wa-dispatch/wait-event.sh`, `~/wa-gateway/gw.js send ...`). Caranya ditulis di `~/.claude/CLAUDE.md` global
 (templatenya di `templates/claude-global.md`). Sesi menjalankan "penunggu" di background, jadi pesan baru langsung
 membangunkannya.
@@ -149,7 +149,7 @@ Restart setelah mengubah: `pm2 restart wa-dispatch dispatch-waker` (atau `wa-gat
 ## Perintah untuk sesi
 
 ```bash
-bash ~/wa-dispatch/lapor.sh <project> "teks"              # lapor ke pemilik (--image foto.png "caption")
+bash ~/wa-dispatch/report.sh <project> "teks"             # lapor ke pemilik (--image foto.png "caption"); lapor.sh = nama lama
 bash ~/wa-dispatch/wait-event.sh <project>                # keluar saat ada perintah masuk
 node ~/wa-dispatch/gw.js read|log <project> [n]           # tandai dibaca / riwayat
 bash ~/wa-gateway/wait-event.sh <project>                 # keluar saat klien menulis

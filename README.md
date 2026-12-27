@@ -25,7 +25,7 @@ Run [Claude Code](https://docs.claude.com/en/docs/claude-code) sessions on a ser
 ```
  you (phone) ──► assistant number ──► wa-dispatch ──► logs/<project>.events ──► Claude session (tmux "<project>")
      ▲                                     ▲                    │                         │
-     └──────── reports, screenshots ◄──────┴── lapor.sh ◄───────┼─────────────────────────┘
+     └──────── reports, screenshots ◄──────┴── report.sh ◄──────┼─────────────────────────┘
                                                                 │ unread after 15 s?
                                                       dispatch-waker: start/nudge the tmux session,
                                                       forward permission dialogs, rc on/off, close/resume
@@ -41,7 +41,7 @@ There is one codebase and three pm2 processes (`ecosystem.config.cjs`):
 | `dispatch-waker` | – | It watches for commands nobody has read. It starts or nudges the project's tmux session, answers "Trust this folder?", relays permission dialogs, and handles `rc on/off`, `close session`, `resume` and `start session`. |
 | `wa-gateway` | 3917 | The **work number** (optional). It records chats from registered clients, simulates typing when replying, and keeps to a per-hour limit. |
 
-The sessions talk to these processes through small shell commands (`~/wa-dispatch/lapor.sh`,
+The sessions talk to these processes through small shell commands (`~/wa-dispatch/report.sh`,
 `~/wa-dispatch/wait-event.sh`, `~/wa-gateway/gw.js send ...`). Your global `~/.claude/CLAUDE.md` tells them how
 (the template is in `templates/claude-global.md`). A session runs a "waiter" in the background, so a new message
 wakes it immediately.
@@ -149,7 +149,7 @@ Restart after editing: `pm2 restart wa-dispatch dispatch-waker` (or `wa-gateway`
 ## Commands for sessions
 
 ```bash
-bash ~/wa-dispatch/lapor.sh <project> "text"              # report to the owner (--image file.png "caption")
+bash ~/wa-dispatch/report.sh <project> "text"             # report to the owner (--image file.png "caption"); lapor.sh = old alias
 bash ~/wa-dispatch/wait-event.sh <project>                # exits when a command arrives
 node ~/wa-dispatch/gw.js read|log <project> [n]           # mark read / history
 bash ~/wa-gateway/wait-event.sh <project>                 # exits when a client writes

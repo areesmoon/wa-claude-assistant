@@ -47,7 +47,7 @@ const M = {
     startRunning: v => `Session ${v.p} is already running (tmux ${v.sess}).`,
     started: v => `New session ${v.p} opened (tmux ${v.sess}). It is waiting for your commands.`,
     startPrompt: v => `Session opened from WhatsApp, no task yet. Start the waiter in the background: bash ~/wa-dispatch/wait-event.sh ${v.p} (timeout 7200000), plus bash ~/wa-gateway/wait-event.sh ${v.p} if this project answers clients. Then wait for commands; no report needed.`,
-    prompt: v => `New command from the owner via WhatsApp (wa-dispatch) for project ${v.p}${v.server ? ' (server housekeeping, follow CLAUDE.md in this folder)' : ''}. Read it: node ~/wa-dispatch/gw.js read ${v.p} then node ~/wa-dispatch/gw.js log ${v.p} 30 (newest at the bottom, files in ~/wa-dispatch/logs/media/). Handle it following the wa-dispatch section of the global CLAUDE.md and the project CLAUDE.md, and answer with bash ~/wa-dispatch/lapor.sh ${v.p} "...". Then run the waiter in the background: bash ~/wa-dispatch/wait-event.sh ${v.p} (timeout 7200000) and run it again every time it finishes.`,
+    prompt: v => `New command from the owner via WhatsApp (wa-dispatch) for project ${v.p}${v.server ? ' (server housekeeping, follow CLAUDE.md in this folder)' : ''}. Read it: node ~/wa-dispatch/gw.js read ${v.p} then node ~/wa-dispatch/gw.js log ${v.p} 30 (newest at the bottom, files in ~/wa-dispatch/logs/media/). Handle it following the wa-dispatch section of the global CLAUDE.md and the project CLAUDE.md, and answer with bash ~/wa-dispatch/report.sh ${v.p} "...". Then run the waiter in the background: bash ~/wa-dispatch/wait-event.sh ${v.p} (timeout 7200000) and run it again every time it finishes.`,
   },
   id: {
     msgs: v => `${v.n} pesan`,
@@ -92,7 +92,7 @@ const M = {
     startRunning: v => `Sesi ${v.p} sudah jalan (tmux ${v.sess}).`,
     started: v => `Sesi baru ${v.p} sudah dibuka (tmux ${v.sess}), tinggal kirim perintah.`,
     startPrompt: v => `Sesi dibuka lewat WhatsApp, belum ada tugas. Jalankan penunggu di background: bash ~/wa-dispatch/wait-event.sh ${v.p} (timeout 7200000), plus bash ~/wa-gateway/wait-event.sh ${v.p} kalau project ini membalas klien. Lalu tunggu perintah, tidak perlu lapor.`,
-    prompt: v => `Ada perintah baru dari user lewat wa-dispatch untuk project ${v.p}${v.server ? ' (urusan server, ikuti CLAUDE.md di folder ini)' : ''}. Baca: node ~/wa-dispatch/gw.js read ${v.p} lalu node ~/wa-dispatch/gw.js log ${v.p} 30 (perintah terbaru di bawah, foto di ~/wa-dispatch/logs/media/). Kerjakan sesuai CLAUDE.md global bagian wa-dispatch dan CLAUDE.md project, jawab lewat bash ~/wa-dispatch/lapor.sh ${v.p} "...". Setelah itu jalankan penunggu di background: bash ~/wa-dispatch/wait-event.sh ${v.p} (timeout 7200000) dan jalankan lagi setiap selesai.`,
+    prompt: v => `Ada perintah baru dari user lewat wa-dispatch untuk project ${v.p}${v.server ? ' (urusan server, ikuti CLAUDE.md di folder ini)' : ''}. Baca: node ~/wa-dispatch/gw.js read ${v.p} lalu node ~/wa-dispatch/gw.js log ${v.p} 30 (perintah terbaru di bawah, foto di ~/wa-dispatch/logs/media/). Kerjakan sesuai CLAUDE.md global bagian wa-dispatch dan CLAUDE.md project, jawab lewat bash ~/wa-dispatch/report.sh ${v.p} "...". Setelah itu jalankan penunggu di background: bash ~/wa-dispatch/wait-event.sh ${v.p} (timeout 7200000) dan jalankan lagi setiap selesai.`,
   },
 };
 
