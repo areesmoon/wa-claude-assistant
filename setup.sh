@@ -62,6 +62,9 @@ doctor() {
     else info "$i: not configured"; fi
   done
   has pm2 && pm2 describe dispatch-waker >/dev/null 2>&1 && ok "waker running in pm2" || warn "waker (dispatch-waker) not running"
+  if has pm2 && pm2 describe wa-admin >/dev/null 2>&1; then
+    [ -n "$(get_kv data/admin/.env ADMIN_PASSWORD_HASH)" ] && ok "web admin running, password set" || warn "web admin running WITHOUT a password (node scripts/wizard.mjs admin-password)"
+  else info "web admin: not used"; fi
   for l in wa-dispatch wa-gateway; do [ -e "$HOME/$l" ] && ok "~/$l -> $(readlink -f "$HOME/$l")" || warn "~/$l missing"; done
   grep -q 'wa-claude-assistant:start\|wa-dispatch/report.sh\|wa-dispatch/lapor.sh' "$HOME/.claude/CLAUDE.md" 2>/dev/null && ok "~/.claude/CLAUDE.md has the WhatsApp instructions" || warn "~/.claude/CLAUDE.md has no WhatsApp instructions"
 }
@@ -227,14 +230,25 @@ elif grep -qE 'wa-dispatch/(report|lapor).sh' "$CM"; then ok "your CLAUDE.md alr
 else { printf '\n'; cat templates/claude-global.md; } >> "$CM"; ok "added the WhatsApp block to $CM"; fi
 [ "$L" = id ] && info "Tip: add a line to $CM like 'Answer the owner in Indonesian' so reports come in your language."
 
-# ---------- 9. boot ----------
+# ---------- 9. web admin ----------
+step "Web admin (optional: open the UIs from your phone or browser without SSH)"
+info "One password-protected page in front of the dispatch/gateway UIs, on 127.0.0.1:$(get_kv data/admin/.env ADMIN_PORT || echo 3900)."
+info "To reach it from outside, put it behind Cloudflare Tunnel, Tailscale or a reverse proxy with HTTPS (see README)."
+if confirm "Set up the web admin?" n; then
+  if [ -n "$(get_kv data/admin/.env ADMIN_PASSWORD_HASH)" ] && ! confirm "A password is already set. Change it?" n; then ok "password kept"
+  else node scripts/wizard.mjs admin-password || warn "password not changed"; fi
+  if pm2 describe wa-admin >/dev/null 2>&1; then pm2 restart wa-admin >/dev/null && ok "restarted wa-admin"
+  else pm2 start ecosystem.config.cjs --only wa-admin >/dev/null && ok "started wa-admin"; fi
+fi
+
+# ---------- 10. boot ----------
 step "Start on boot"
 pm2 save >/dev/null && ok "pm2 process list saved"
 if confirm "Make pm2 start on boot (pm2 startup, needs root/sudo)?" y; then
   $SUDO env PATH="$PATH" "$(command -v pm2)" startup systemd -u "$USER" --hp "$HOME" | tail -2
 fi
 
-# ---------- 10. test ----------
+# ---------- 11. test ----------
 step "Test"
 if bash dispatch/report.sh "$(get_kv "$DE" SERVER_PROJECT || echo claude)" "Setup finished. Try: @claude hello (a Claude session starts in tmux and answers here)."; then
   ok "test message sent to your WhatsApp"
