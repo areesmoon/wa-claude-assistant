@@ -33,13 +33,14 @@ Jalankan sesi [Claude Code](https://docs.claude.com/en/docs/claude-code) di serv
  klien ──► nomor kerja ──► wa-gateway ──► logs/<project>.events ──► sesi project yang sama ──► gw.js send
 ```
 
-Ada satu kode dan tiga proses pm2 (`ecosystem.config.cjs`):
+Ada satu kode dan empat proses pm2 (`ecosystem.config.cjs`):
 
 | Proses | Port | Isinya |
 |---|---|---|
 | `wa-dispatch` | 3921 | **Nomor asisten**. Mengarahkan pesanmu ke project (awalan `@project`, membalas/quote laporan, atau project terakhir yang kamu pakai) dan mengirim laporan sesi ke kamu. |
 | `dispatch-waker` | – | Mengawasi perintah yang belum dibaca siapa pun. Membuat atau mencolek sesi tmux project, menjawab "Trust this folder?", meneruskan dialog izin, dan menangani `rc on/off`, `tutup sesi`, `lanjut sesi`, serta `buka sesi`. |
 | `wa-gateway` | 3917 | **Nomor kerja** (opsional). Mencatat chat dari klien terdaftar, mensimulasikan ngetik saat membalas, dan menjaga batas kirim per jam. |
+| `wa-admin` | 3900 | Opsional: login web di depan UI, untuk membukanya dari luar tanpa SSH (lihat UI web). |
 
 Sesi berbicara dengan proses-proses itu lewat perintah shell kecil (`~/wa-dispatch/report.sh`,
 `~/wa-dispatch/wait-event.sh`, `~/wa-gateway/gw.js send ...`). Caranya ditulis di `~/.claude/CLAUDE.md` global
@@ -118,6 +119,51 @@ ssh -L 3921:127.0.0.1:3921 -L 3917:127.0.0.1:3917 user@server-kamu
 # asisten: http://localhost:3921    nomor kerja: http://localhost:3917
 ```
 
+### Admin web (buka UI tanpa SSH)
+
+`wa-admin` (port 3900, juga cuma localhost) memasang satu login sandi di depan semua instance: `/dispatch/`,
+`/gateway/`. `GATEWAY_TOKEN` tiap instance ditambahkan otomatis, jadi instance-nya tetap tertutup.
+
+```bash
+node scripts/wizard.mjs admin-password      # minta sandi (min. 12 karakter), yang disimpan cuma hash scrypt
+pm2 start ecosystem.config.cjs --only wa-admin && pm2 save
+```
+
+Salah sandi 5 kali mengunci IP itu 15 menit (dan semua orang setelah total 20 kali). Sesi login berlaku 7 hari
+(`ADMIN_SESSION_DAYS` di `data/admin/.env`); ganti sandi = semua sesi keluar. Lalu buka port 3900 dengan salah satu
+cara di bawah. Selalu pakai HTTPS: halaman ini mengendalikan nomor WhatsApp kamu.
+
+**Cloudflare Tunnel** (domain kamu ada di Cloudflare; tanpa buka port, HTTPS otomatis). Install
+[cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/), lalu:
+
+```bash
+cloudflared tunnel login                          # buka linknya, pilih domain
+cloudflared tunnel create wa-admin                # menampilkan id tunnel
+cloudflared tunnel route dns wa-admin wa.contoh.com
+```
+
+Tulis `/etc/cloudflared/config.yml`:
+
+```yaml
+tunnel: wa-admin
+credentials-file: /root/.cloudflared/<tunnel-id>.json
+ingress:
+  - hostname: wa.contoh.com
+    service: http://127.0.0.1:3900
+  - service: http_status:404
+```
+
+lalu jalankan `sudo cloudflared service install`. Disarankan: di dashboard Cloudflare tambahkan aplikasi **Access**
+untuk `wa.contoh.com` (Zero Trust → Access → Applications, policy "emails: kamu"), jadi Cloudflare minta kode sekali
+pakai lewat email sebelum halaman login muncul. Tanpa domain, `cloudflared tunnel --url http://127.0.0.1:3900`
+memberi alamat sementara `*.trycloudflare.com`.
+
+**Tailscale** (tanpa domain, tidak publik; jalan di balik NAT dan di PC rumah): install Tailscale di server dan HP,
+jalankan `sudo tailscale serve --bg 3900`, lalu buka `https://<mesin>.<tailnet>.ts.net`.
+
+**Reverse proxy** (Nginx, Apache, Caddy) dengan sertifikat: arahkan (sub)domain kamu ke `http://127.0.0.1:3900` dan
+teruskan `X-Forwarded-For` / `X-Forwarded-Proto`.
+
 Kontak disimpan di `data/<instance>/contacts.json`. `project` sebuah kontak boleh `*`, satu nama, atau daftar seperti
 `project-a,project-b`. Perubahan langsung berlaku.
 
@@ -173,7 +219,8 @@ data/<instance>/    .env, auth/, logs/, contacts.json (tidak pernah di-commit)
 
 ## Catatan keamanan
 
-- API HTTP default cuma di 127.0.0.1. Jangan dibuka keluar tanpa `GATEWAY_TOKEN`.
+- API HTTP default cuma di 127.0.0.1. Jangan dibuka keluar tanpa `GATEWAY_TOKEN`; untuk membuka UI dari luar, pakai
+  `wa-admin` di balik HTTPS (sebaiknya dengan Cloudflare Access atau Tailscale).
 - `data/*/auth/` adalah sesi WhatsApp yang sudah login. Perlakukan seperti sandi.
 - Sesi cuma bisa mengirim ke kontak terdaftar. Nomor kerja tidak pernah menerima perintah; cuma kontak asisten yang
   bisa memerintah sesi.
