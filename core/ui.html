@@ -159,6 +159,7 @@ function say(t, err) { $('msg').textContent = t || ''; $('msg').className = 'msg
 async function api(method, p) {
   const r = await fetch(p, { method, headers: headers() });
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && j.error === 'login required') { location.href = '/login'; throw new Error(j.error); } // web admin session expired
   if (r.status === 401) { $('tokenCard').classList.remove('hide'); throw new Error(T('badToken')); }
   if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
   $('tokenCard').classList.add('hide');
@@ -232,7 +233,7 @@ const ago = t => {
 };
 const showNum = k => k.endsWith('@lid') ? k + ' ' + T('hidden') : k;
 async function loadRecent() {
-  try { recentList = (await api('GET', '/api/recent')).list; } catch { recentList = []; }
+  try { recentList = (await api('GET', 'api/recent')).list; } catch { recentList = []; }
   const sel = $('e_pick'); if (!sel) return;
   if (!recentList.length) { sel.options[0].textContent = T('noRecent'); sel.disabled = true; return; }
   sel.insertAdjacentHTML('beforeend', recentList.map((r, i) => {
@@ -254,7 +255,7 @@ async function saveContact() {
   const body = { key: $('e_key').value, name: $('e_name').value, project: $('e_project').value };
   if (editing !== '__new') body.oldKey = editing;
   try {
-    const r = await fetch('/api/contacts', { method: 'POST', headers: { ...headers(), 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await fetch('api/contacts', { method: 'POST', headers: { ...headers(), 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
     editing = null; csay(T('saved', { name: body.name.trim(), key: j.key }));
@@ -264,7 +265,7 @@ async function saveContact() {
 
 async function move(key, dir) {
   try {
-    const r = await fetch('/api/contacts/move', { method: 'POST', headers: { ...headers(), 'content-type': 'application/json' }, body: JSON.stringify({ key, dir }) });
+    const r = await fetch('api/contacts/move', { method: 'POST', headers: { ...headers(), 'content-type': 'application/json' }, body: JSON.stringify({ key, dir }) });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
     await refresh();
   } catch (e) { csay(T('moveFail') + e.message, true); }
@@ -278,7 +279,7 @@ async function del(key) {
     return;
   }
   clearTimeout(delTimer); delArmed = null;
-  try { await api('DELETE', '/api/contacts/' + encodeURIComponent(key)); csay(T('deleted')); }
+  try { await api('DELETE', 'api/contacts/' + encodeURIComponent(key)); csay(T('deleted')); }
   catch (e) { csay(e.message, true); }
   refresh();
 }
@@ -286,13 +287,13 @@ async function del(key) {
 const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
 
 async function refresh() {
-  try { const st = await api('GET', '/api/status'); if ((st.lang || 'en') !== LANG || (st.countryCode || '') !== CC) { LANG = st.lang === 'id' ? 'id' : 'en'; CC = st.countryCode || ''; applyLang(); lastContactsHtml = ''; } document.getElementById('prioNote').style.display = st.dispatch ? '' : 'none'; if (st.instance) document.title = 'WA ' + st.instance; render(st); }
+  try { const st = await api('GET', 'api/status'); if ((st.lang || 'en') !== LANG || (st.countryCode || '') !== CC) { LANG = st.lang === 'id' ? 'id' : 'en'; CC = st.countryCode || ''; applyLang(); lastContactsHtml = ''; } document.getElementById('prioNote').style.display = st.dispatch ? '' : 'none'; if (st.instance) document.title = 'WA ' + st.instance; render(st); }
   catch (e) { $('badge').textContent = T('notConnected'); $('badge').className = 'badge s-error'; say(e.message, true); }
 }
 
 async function act(what) {
   busy = true; say(what === 'start' ? T('starting') : T('stopping'));
-  try { await api('POST', '/api/' + what); say(what === 'stop' ? T('stopped') : ''); }
+  try { await api('POST', 'api/' + what); say(what === 'stop' ? T('stopped') : ''); }
   catch (e) { say(e.message, true); }
   busy = false; refresh();
 }
@@ -314,6 +315,8 @@ function logout() {
 applyLang();
 refresh();
 setInterval(() => { if (!busy) refresh(); }, 2000);
+// Opened through the web admin (/<instance>/): link back to the instance list
+if (/^\/[\w-]+\/$/.test(location.pathname)) { const a = document.createElement('a'); a.href = '/'; a.textContent = '← admin'; a.style.cssText = 'font-size:14px;font-weight:normal;margin-left:10px'; document.querySelector('h1').appendChild(a); }
 </script>
 </body>
 </html>
