@@ -33,13 +33,14 @@ Run [Claude Code](https://docs.claude.com/en/docs/claude-code) sessions on a ser
  client ──► work number ──► wa-gateway ──► logs/<project>.events ──► same project session ──► gw.js send
 ```
 
-There is one codebase and three pm2 processes (`ecosystem.config.cjs`):
+There is one codebase and four pm2 processes (`ecosystem.config.cjs`):
 
 | Process | Port | What it is |
 |---|---|---|
 | `wa-dispatch` | 3921 | The **assistant number**. It routes your messages to projects (`@project` prefix, quoting a report, or the last project you used) and sends the sessions' reports to you. |
 | `dispatch-waker` | – | It watches for commands nobody has read. It starts or nudges the project's tmux session, answers "Trust this folder?", relays permission dialogs, and handles `rc on/off`, `close session`, `resume` and `start session`. |
 | `wa-gateway` | 3917 | The **work number** (optional). It records chats from registered clients, simulates typing when replying, and keeps to a per-hour limit. |
+| `wa-admin` | 3900 | Optional web login in front of the UIs, to open them from outside without SSH (see Web UI). |
 
 The sessions talk to these processes through small shell commands (`~/wa-dispatch/report.sh`,
 `~/wa-dispatch/wait-event.sh`, `~/wa-gateway/gw.js send ...`). Your global `~/.claude/CLAUDE.md` tells them how
@@ -118,6 +119,51 @@ ssh -L 3921:127.0.0.1:3921 -L 3917:127.0.0.1:3917 user@your-server
 # assistant: http://localhost:3921    work number: http://localhost:3917
 ```
 
+### Web admin (open the UIs without SSH)
+
+`wa-admin` (port 3900, also localhost only) puts one password login in front of every instance:
+`/dispatch/`, `/gateway/`. It adds each instance's `GATEWAY_TOKEN` itself, so the instances stay closed.
+
+```bash
+node scripts/wizard.mjs admin-password      # asks for a password (min. 12 characters), stores only a scrypt hash
+pm2 start ecosystem.config.cjs --only wa-admin && pm2 save
+```
+
+Wrong passwords lock that IP for 15 minutes after 5 tries (and everyone after 20 tries in total). Sessions last
+7 days (`ADMIN_SESSION_DAYS` in `data/admin/.env`); changing the password logs everyone out. Then make port 3900
+reachable in one of these ways. Always use HTTPS: this page controls your WhatsApp numbers.
+
+**Cloudflare Tunnel** (your domain on Cloudflare; no open ports, HTTPS included). Install
+[cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/), then:
+
+```bash
+cloudflared tunnel login                          # open the link, pick your domain
+cloudflared tunnel create wa-admin                # prints the tunnel id
+cloudflared tunnel route dns wa-admin wa.example.com
+```
+
+Write `/etc/cloudflared/config.yml`:
+
+```yaml
+tunnel: wa-admin
+credentials-file: /root/.cloudflared/<tunnel-id>.json
+ingress:
+  - hostname: wa.example.com
+    service: http://127.0.0.1:3900
+  - service: http_status:404
+```
+
+and run `sudo cloudflared service install`. Recommended: in the Cloudflare dashboard add an **Access** application
+for `wa.example.com` (Zero Trust → Access → Applications, policy "emails: you"), so Cloudflare asks for a one-time
+code by email before the login page shows. Without a domain, `cloudflared tunnel --url http://127.0.0.1:3900`
+gives a temporary `*.trycloudflare.com` address.
+
+**Tailscale** (no domain, nothing public; works behind NAT and on a home PC): install Tailscale on the server and
+your phone, run `sudo tailscale serve --bg 3900`, and open `https://<machine>.<tailnet>.ts.net`.
+
+**Reverse proxy** (Nginx, Apache, Caddy) with a certificate: proxy your (sub)domain to `http://127.0.0.1:3900`
+and pass `X-Forwarded-For` / `X-Forwarded-Proto`.
+
 Contacts are stored in `data/<instance>/contacts.json`. A contact's `project` can be `*`, one name, or a list like
 `project-a,project-b`. Changes apply right away.
 
@@ -173,7 +219,8 @@ data/<instance>/    .env, auth/, logs/, contacts.json (never committed)
 
 ## Security notes
 
-- The HTTP APIs listen on 127.0.0.1 by default. Do not expose them without `GATEWAY_TOKEN`.
+- The HTTP APIs listen on 127.0.0.1 by default. Do not expose them without `GATEWAY_TOKEN`; to reach the UIs
+  from outside, use `wa-admin` behind HTTPS (preferably with Cloudflare Access or Tailscale).
 - `data/*/auth/` is a logged-in WhatsApp session. Treat it like a password.
 - Sessions can only send to registered contacts. The work number never accepts commands; only assistant contacts
   can command sessions.
