@@ -3,13 +3,58 @@
 //   node scripts/wizard.mjs status <instance>                  -> prints {status, me, hasSession}
 //   node scripts/wizard.mjs link <instance> [timeoutSec]       -> shows the QR / pairing code in the terminal until linked
 //   node scripts/wizard.mjs add-contact <instance> <number> <name> <project>
+//   node scripts/wizard.mjs admin-password                    -> asks for the web admin password (hidden), stores a scrypt hash
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
+import { execSync } from 'child_process';
 import { fileURLToPath } from 'url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [cmd, instance, ...rest] = process.argv.slice(2);
-if (!cmd || !instance) { console.error('usage: wizard.mjs status|link|add-contact <instance> ...'); process.exit(2); }
+
+// Hidden prompt (characters are not echoed)
+function askHidden(q) {
+  return new Promise((ok, no) => { // reads /dev/tty byte by byte with echo off
+    const tty = fs.openSync('/dev/tty', 'r+');
+    const out = s => fs.writeSync(tty, s);
+    out(q);
+    execSync('stty -echo < /dev/tty');
+    let buf = '';
+    const b = Buffer.alloc(1);
+    try {
+      while (true) {
+        const n = fs.readSync(tty, b, 0, 1, null);
+        if (!n) break;
+        const c = b.toString();
+        if (c === '\n' || c === '\r') break;
+        if (c === '\u0003') throw new Error('cancelled');
+        if (c === '\u007f') buf = buf.slice(0, -1); else buf += c;
+      }
+    } catch (e) { execSync('stty echo < /dev/tty'); out('\n'); fs.closeSync(tty); return no(e); }
+    execSync('stty echo < /dev/tty'); out('\n'); fs.closeSync(tty);
+    ok(buf);
+  });
+}
+
+if (cmd === 'admin-password') {
+  try {
+    const a = await askHidden('New web admin password (min. 12 characters): ');
+    if (a.length < 12) { console.error('Too short: use at least 12 characters.'); process.exit(1); }
+    const b = await askHidden('Type it again: ');
+    if (a !== b) { console.error('The two passwords are different. Nothing changed.'); process.exit(1); }
+    const salt = crypto.randomBytes(16);
+    const hash = `scrypt$${salt.toString('hex')}$${crypto.scryptSync(a, salt, 64).toString('hex')}`;
+    const dir = path.join(ROOT, 'data', 'admin'); fs.mkdirSync(dir, { recursive: true });
+    const f = path.join(dir, '.env');
+    let txt = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+    txt = /^ADMIN_PASSWORD_HASH=.*$/m.test(txt) ? txt.replace(/^ADMIN_PASSWORD_HASH=.*$/m, `ADMIN_PASSWORD_HASH=${hash}`) : txt + (txt && !txt.endsWith('\n') ? '\n' : '') + `ADMIN_PASSWORD_HASH=${hash}\n`;
+    fs.writeFileSync(f, txt, { mode: 0o600 }); fs.chmodSync(f, 0o600);
+    console.log('Saved to data/admin/.env (hash only). Apply it with: pm2 restart wa-admin');
+    process.exit(0);
+  } catch (e) { console.error(e.message); process.exit(1); }
+}
+if (!cmd || !instance) { console.error('usage: wizard.mjs status|link|add-contact <instance> ... | admin-password'); process.exit(2); }
 const DATA = path.join(ROOT, 'data', instance);
 try { process.loadEnvFile(path.join(DATA, '.env')); } catch { /* defaults */ }
 const BASE = `http://127.0.0.1:${process.env.PORT || (instance === 'dispatch' ? 3921 : 3917)}`;
