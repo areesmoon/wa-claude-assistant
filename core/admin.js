@@ -90,13 +90,16 @@ const page = body => `<!DOCTYPE html><html lang="${LANG}"><head><meta charset="u
 .card{background:#fff;border-radius:12px;box-shadow:0 2px 12px #0001;padding:28px;width:min(360px,90vw)}h1{font-size:20px;margin:0 0 18px}
 input,button,a.btn{box-sizing:border-box;width:100%;font-size:16px;padding:11px;border-radius:8px;border:1px solid #ccd}button,a.btn{background:#128c7e;color:#fff;border:0;margin-top:12px;cursor:pointer;display:block;text-align:center;text-decoration:none}
 .err{color:#b00020;margin-top:10px}.muted{color:#667;font-size:14px}form.out button{background:#eee;color:#333}</style></head><body><div class="card"><h1>${TXT.title}</h1>${body}</div></body></html>`;
-const SEC = { 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store' };
+const SEC = { 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'cache-control': 'no-store' };
 const html = (res, code, body, extra = {}) => { res.writeHead(code, { 'content-type': 'text/html; charset=utf-8', ...SEC, ...extra }); res.end(page(body)); };
 const loginForm = msg => `<form method="post" action="/login"><input type="password" name="password" placeholder="${TXT.password}" autofocus autocomplete="current-password" required><button>${TXT.login}</button>${msg ? `<div class="err">${esc(msg)}</div>` : ''}</form>`;
 const secure = req => req.headers['x-forwarded-proto'] === 'https' || !!req.headers['cf-connecting-ip'];
 
 // POST from another site: refused (the cookie is SameSite=Strict as well)
+// Browsers send "Origin: null" under some referrer policies, so Sec-Fetch-Site decides when it is there.
 function sameOrigin(req) {
+  const sfs = req.headers['sec-fetch-site'];
+  if (sfs) return sfs === 'same-origin' || sfs === 'none';
   const o = req.headers.origin;
   if (!o) return true;
   try { return new URL(o).host === req.headers.host; } catch { return false; }
@@ -145,7 +148,7 @@ http.createServer(async (req, res) => {
     delete headers.cookie; delete headers.authorization;
     if (inst.token) headers.authorization = `Bearer ${inst.token}`;
     const up = http.request({ host: '127.0.0.1', port: inst.port, method: req.method, path: m[2] + url.search, headers }, r => {
-      res.writeHead(r.statusCode, { ...r.headers, 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer' });
+      res.writeHead(r.statusCode, { ...r.headers, 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin' });
       r.pipe(res);
     });
     up.on('error', e => { if (!res.headersSent) { res.writeHead(502, { 'content-type': 'text/plain' }); } res.end(`${m[1]} is not answering (${e.code || e.message})`); });
