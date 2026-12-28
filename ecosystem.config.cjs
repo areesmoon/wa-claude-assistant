@@ -1,4 +1,4 @@
-// pm2 start ecosystem.config.cjs   (three processes: wa-gateway, wa-dispatch, dispatch-waker)
+// pm2 start ecosystem.config.cjs   (wa-gateway, wa-dispatch, dispatch-waker, wa-admin = web login in front of the UIs)
 const path = require('path');
 const data = i => path.join(__dirname, 'data', i);
 const base = { cwd: __dirname, merge_logs: true, time: true, autorestart: true, max_restarts: 50, restart_delay: 5000 };
@@ -10,5 +10,7 @@ module.exports = {
       out_file: path.join(data('dispatch'), 'logs', 'listener.out'), error_file: path.join(data('dispatch'), 'logs', 'listener.out') },
     { ...base, name: 'dispatch-waker', script: 'waker/waker.js', env: { WA_DATA: data('dispatch') },
       out_file: path.join(data('dispatch'), 'logs', 'waker.out'), error_file: path.join(data('dispatch'), 'logs', 'waker.out') },
+    { ...base, name: 'wa-admin', script: 'core/admin.js', env: { WA_DATA: data('admin') },
+      out_file: path.join(data('admin'), 'admin.out'), error_file: path.join(data('admin'), 'admin.out') },
   ],
 };
