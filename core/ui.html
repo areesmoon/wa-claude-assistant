@@ -109,7 +109,7 @@ const I18N = {
     st_stopped:'Stopped', st_connecting:'Connecting…', st_qr:'Waiting for QR scan', st_connected:'Connected', st_logged_out:'Logged out', st_error:'Failed',
     badToken:'Wrong or missing token', savedSession:'Saved session (not connected yet)', noSession:'No session yet: Start, then scan the QR',
     sendOn:'Sending on', sendOff:'Sending OFF', up:'process up {n} min',
-    up_prio:'Raise priority', down_prio:'Lower priority', edit:'Edit', del:'Delete', sure:'Sure?', noContacts:'No contacts yet',
+    up_prio:'Raise priority', down_prio:'Lower priority', edit:'Edit', del:'Delete', sure:'Sure?', noContacts:'No contacts yet', group:'group',
     pick:'Pick from recent chats… (or type below)', noRecent:'No chats recorded yet: type below', cancel:'Cancel', projPh:'* / project-a / project-a,project-b',
     numHintCc:'Number may use 0…, +{cc}…, spaces or dashes; it is stored as {cc}…', numHint:'Type the full international number (e.g. 15551234567); spaces, + and dashes are fine',
     hidden:'(number hidden by WhatsApp)', noName:'No name', already:' — already registered: {name} ({project})',
@@ -128,7 +128,7 @@ const I18N = {
     st_stopped:'Berhenti', st_connecting:'Menyambung…', st_qr:'Menunggu scan QR', st_connected:'Terhubung', st_logged_out:'Logout', st_error:'Gagal',
     badToken:'Token salah atau belum diisi', savedSession:'Sesi tersimpan (belum tersambung)', noSession:'Belum ada sesi — Start lalu scan QR',
     sendOn:'Kirim pesan aktif', sendOff:'Kirim pesan MATI', up:'proses jalan {n} menit',
-    up_prio:'Naikkan prioritas', down_prio:'Turunkan prioritas', edit:'Edit', del:'Hapus', sure:'Yakin?', noContacts:'Belum ada kontak',
+    up_prio:'Naikkan prioritas', down_prio:'Turunkan prioritas', edit:'Edit', del:'Hapus', sure:'Yakin?', noContacts:'Belum ada kontak', group:'grup',
     pick:'Pilih dari chat terbaru… (atau ketik manual di bawah)', noRecent:'Belum ada chat tercatat — ketik manual di bawah', cancel:'Batal', projPh:'* / project-a / project-a,project-b',
     numHintCc:'Nomor boleh pakai 0…, +{cc}…, spasi atau strip; disimpan sebagai {cc}…', numHint:'Ketik nomor lengkap dengan kode negara (mis. 6281234567890); spasi, + dan strip boleh',
     hidden:'(nomor disembunyikan WA)', noName:'Tanpa nama', already:' — sudah terdaftar: {name} ({project})',
@@ -239,7 +239,7 @@ async function loadRecent() {
   sel.insertAdjacentHTML('beforeend', recentList.map((r, i) => {
     const mine = r.registered && r.registered.key === editing; // kontak yang sedang diedit tetap boleh dipilih
     const reg = r.registered && !mine ? T('already', { name: r.registered.name, project: r.registered.project }) : '';
-    return `<option value="${i}" ${reg ? 'disabled' : ''}>${esc(r.name || T('noName'))} · ${esc(showNum(r.key))} · ${ago(r.last)}${esc(reg)}</option>`;
+    return `<option value="${i}" ${reg ? 'disabled' : ''}>${r.group ? '👥 ' : ''}${esc(r.name || T('noName'))} · ${esc(r.group ? T('group') : showNum(r.key))} · ${ago(r.last)}${esc(reg)}</option>`;
   }).join(''));
 }
 function pickRecent(i) {
