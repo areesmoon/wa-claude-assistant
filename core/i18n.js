@@ -6,6 +6,7 @@ export const currentLang = lang;
 const M = {
   en: {
     msgs: v => `${v.n} ${v.n === 1 ? 'message' : 'messages'}`,
+    groupName: v => `${v.name} (group)`,
     unknownProject: v => `project "@${v.p}" is not known`,
     noPrefix: 'no @project prefix',
     unrouted: v => `Your message did not reach any session (${v.reason}). Start it with @project, e.g. "@${v.example} check the logs", or reply (quote) a message from that project.\nProjects: ${v.list}`,
@@ -51,6 +52,7 @@ const M = {
   },
   id: {
     msgs: v => `${v.n} pesan`,
+    groupName: v => `${v.name} (grup)`,
     unknownProject: v => `project "@${v.p}" tidak dikenal`,
     noPrefix: 'tanpa awalan @project',
     unrouted: v => `Pesan belum terkirim ke sesi mana pun (${v.reason}). Awali dengan @project, misal "@${v.example} cek log", atau balas (reply) pesan dari project itu.\nProject: ${v.list}`,
