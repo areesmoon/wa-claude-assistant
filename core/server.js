@@ -71,7 +71,8 @@ const MEDIA = path.join(LOGS, 'media');
 fs.mkdirSync(MEDIA, { recursive: true });
 
 // contacts.json: { "<nomor/jid/lid>": { "name": "...", "project": "..." }, ... }
-// Kunci boleh nomor (628xx), jid (628xx@s.whatsapp.net) atau lid (12345@lid). Dibaca ulang tiap dipakai,
+// Kunci boleh nomor (628xx), jid (628xx@s.whatsapp.net), lid (12345@lid) atau grup (1203...@g.us;
+// cuma gateway, bukan dispatch: semua pesan grup itu diteruskan dengan nama pengirimnya, grup lain diabaikan). Dibaca ulang tiap dipakai,
 // jadi bisa diedit tanpa restart.
 const loadContacts = () => {
   try { return JSON.parse(fs.readFileSync(path.join(DIR, 'contacts.json'), 'utf8')); } catch { return {}; }
@@ -85,7 +86,7 @@ const saveContacts = c => {
 // "0812-3456 789" / "+62 812..." -> "62812..."; jid/lid dibiarkan
 const normalizeKey = raw => {
   const s = String(raw || '').trim();
-  if (/^[\d:]+@(s\.whatsapp\.net|lid)$/.test(s)) return s;
+  if (/^[\d:]+@(s\.whatsapp\.net|lid)$/.test(s) || /^[\d-]+@g\.us$/.test(s)) return s;
   let d = s.replace(/[\s\-().+]/g, '');
   if (!/^\d+$/.test(d)) return null;
   // nomor lokal 08xx -> kode negara COUNTRY_CODE (mis. 62); tanpa COUNTRY_CODE nomor wajib diawali kode negara
@@ -93,6 +94,17 @@ const normalizeKey = raw => {
   return d.length >= 8 && d.length <= 16 ? d : null;
 };
 const bare = (jid = '') => String(jid).split('@')[0].split(':')[0];
+const isGroup = jid => String(jid).endsWith('@g.us');
+// Grup yang pernah kirim pesan (untuk diurutkan di pilihan kontak UI), cuma di memori
+const groupSeen = {};
+let groupCache = { at: 0, list: [] };
+async function listGroups() {
+  if (!connected || !sock || CFG.dispatch) return [];
+  if (Date.now() - groupCache.at < 300_000) return groupCache.list;
+  const all = await sock.groupFetchAllParticipating().catch(e => { log('gagal ambil daftar grup:', e.message); return null; });
+  if (all) groupCache = { at: Date.now(), list: Object.values(all).map(g => ({ key: g.id, name: g.subject || '' })) };
+  return groupCache.list;
+}
 const findContact = (contacts, ids) => {
   for (const id of ids) {
     if (contacts[id]) return [id, contacts[id]];
@@ -296,7 +308,7 @@ function resolveTarget(project, to) {
   const [key, c] = hit;
   const jid = lastJid[key] || (key.includes('@') ? key : `${bare(key)}@s.whatsapp.net`);
   // Status "mengetik" ke chat @lid sering tidak tampil di HP penerima (Baileys 7): kirim ke semua alamat kontak ini
-  const pnJid = /^\d+$/.test(bare(key)) && !key.endsWith('@lid') ? `${bare(key)}@s.whatsapp.net` : null;
+  const pnJid = /^\d+$/.test(bare(key)) && !key.endsWith('@lid') && !isGroup(key) ? `${bare(key)}@s.whatsapp.net` : null;
   const typingJids = [...new Set([jid, pnJid, c.lid].filter(Boolean))];
   return { key, contact: c, jid, typingJids };
 }
@@ -431,7 +443,12 @@ http.createServer(async (req, res) => {
       const list = Object.entries(loadRecent()).map(([key, r]) => {
         const [ck, c] = findContact(contacts, [key, r.lid].filter(Boolean));
         return { key, name: r.name, lid: r.lid || null, last: r.last, registered: c ? { key: ck, name: c.name, project: c.project } : null };
-      }).sort((a, b) => b.last - a.last);
+      });
+      for (const g of await listGroups()) {
+        const c = contacts[g.key];
+        list.push({ key: g.key, name: g.name, group: true, lid: null, last: groupSeen[g.key] || 0, registered: c ? { key: g.key, name: c.name, project: c.project } : null });
+      }
+      list.sort((a, b) => b.last - a.last);
       return reply(res, 200, { list });
     }
     if (req.method === 'POST' && url.pathname === '/api/start') { await startWA(); return reply(res, 200, { ok: true, status }); }
@@ -639,11 +656,19 @@ async function start() {
       const k = msg.key || {};
       if (!msg.message) continue;
       const jid = k.remoteJid || '';
-      if (jid.endsWith('@g.us') || jid === 'status@broadcast' || jid.endsWith('@newsletter')) continue;
-      const ids = [jid, k.remoteJidAlt, k.senderPn, k.participant].filter(Boolean);
+      if (jid === 'status@broadcast' || jid.endsWith('@newsletter')) continue;
+      const group = isGroup(jid);
+      if (group) {
+        groupSeen[jid] = Date.now();
+        // dispatch tidak pernah membaca grup; gateway cuma grup yang terdaftar sebagai kontak
+        if (CFG.dispatch || !contacts[jid]) continue;
+        if (msg.message?.reactionMessage) continue;
+      }
+      // grup: cocokkan cuma ke grupnya, jangan ke pengirim (anggota bisa saja kontak pribadi terdaftar)
+      const ids = group ? [jid] : [jid, k.remoteJidAlt, k.senderPn, k.participant].filter(Boolean);
       const [key, c] = findContact(contacts, ids);
       // Catat ke chat terbaru (pesan keluar: pushName = nama akun sendiri, jadi tidak dipakai)
-      if (k.fromMe || type === 'notify') {
+      if (!group && (k.fromMe || type === 'notify')) {
         try { noteRecent(ids, k.fromMe ? '' : msg.pushName); } catch (e) { log('gagal catat chat terbaru:', e.message); }
       }
 
@@ -699,6 +724,12 @@ async function start() {
       }
       if (!text) text = '[pesan lain]';
       (unread[project] ||= []).push(k);
+      if (group) {
+        const who = msg.pushName || bare(k.participantAlt || k.participant) || '?';
+        append(`${project}.log`, `[${stamp()}] ${c.name} / ${who}: ${text}`);
+        queueEvent(project, t('groupName', { name: c.name }), `${who}: ${text}`);
+        continue;
+      }
       append(`${project}.log`, `[${stamp()}] ${c.name}: ${text}`);
       queueEvent(project, c.name, text);
     }
