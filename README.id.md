@@ -167,6 +167,8 @@ teruskan `X-Forwarded-For` / `X-Forwarded-Proto`.
 Kontak disimpan di `data/<instance>/contacts.json`. `project` sebuah kontak boleh `*`, satu nama, atau daftar seperti
 `project-a,project-b`. Perubahan langsung berlaku.
 
+**Grup (khusus nomor kerja).** Grup WhatsApp juga bisa jadi kontak project: di *Tambah kontak*, pilih grup 👥 dari daftar (id-nya berakhiran `@g.us`). Semua pesan di grup itu sampai ke sesi sebagai `Pengirim: isi`, dan `send` mengirim ke grup. Grup yang tidak terdaftar diabaikan, dan nomor asisten tidak pernah membaca grup. Atur kapan sesi membalas di CLAUDE.md-nya, misalnya cuma kalau pesannya berhubungan dengan project.
+
 ## Pengaturan
 
 Pengaturan ada di `data/dispatch/.env` dan `data/gateway/.env`. Wizard membuatnya dari `dispatch/.env.example` dan
