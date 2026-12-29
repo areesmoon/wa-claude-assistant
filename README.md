@@ -167,6 +167,8 @@ and pass `X-Forwarded-For` / `X-Forwarded-Proto`.
 Contacts are stored in `data/<instance>/contacts.json`. A contact's `project` can be `*`, one name, or a list like
 `project-a,project-b`. Changes apply right away.
 
+**Groups (work number only).** A WhatsApp group can be a project contact too: in *Add contact*, pick the 👥 group from the list (its id ends in `@g.us`). Every message in that group reaches the session as `Sender: text`, and `send` posts into the group. Groups that aren't registered are ignored, and the assistant number never reads groups. Tell the session in its CLAUDE.md when to answer, for example only when a message is about the project.
+
 ## Configuration
 
 Settings live in `data/dispatch/.env` and `data/gateway/.env`. The wizard creates them from
