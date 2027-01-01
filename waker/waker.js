@@ -20,10 +20,11 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { parseEnv } from 'util';
 import { fileURLToPath } from 'url';
 import { projectList } from '../core/projects.js';
 import { t, stamp, when } from '../core/i18n.js';
-import { run, tmux as tmuxRun, pythonBin, claudeCmd, quotePath, processArgs, parseProjectDirs, realDir } from '../core/platform.js';
+import { run, hideFromSessions, tmux as tmuxRun, pythonBin, claudeCmd, quotePath, processArgs, parseProjectDirs, realDir } from '../core/platform.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));            // kode waker (pane-shot.py)
 const DATA = path.resolve(process.env.WA_DATA || path.join(DIR, '..', 'data', 'dispatch')); // data instance dispatch
@@ -92,6 +93,16 @@ function report(project, text, sess) {
 // Daftar sesi disimpan sebentar: satu panggilan tmux di Windows ~60-100 md, dan tick menanyakannya untuk tiap project.
 let sessCache = { at: 0, list: [] };
 const tmux = (...a) => { if (/^(new-session|kill-session|send-keys)$/.test(a[0])) sessCache.at = 0; return tmuxRun(...a); };
+// Setelan dispatch (WA_DATA, isi .env) jangan diwarisi sesi Claude: server tmux yang lahir dari waker menyimpannya
+// sebagai environment global, lalu perintah wa-gateway di semua sesi nyasar ke instance dispatch (30 Des 2026).
+const PRIVATE_ENV = ['WA_DATA'];
+try { PRIVATE_ENV.push(...Object.keys(parseEnv(fs.readFileSync(path.join(DATA, '.env'), 'utf8')))); } catch { /* opsional */ }
+hideFromSessions(PRIVATE_ENV);
+// Server tmux yang sudah telanjur menyimpan setelan itu dibersihkan (cuma yang nilainya sama persis dengan milik waker).
+function cleanTmuxEnv() {
+  const cur = new Set(tmux('show-environment', '-g').stdout.split(/\r?\n/));
+  for (const k of PRIVATE_ENV) if (cur.has(`${k}=${process.env[k]}`)) tmux('set-environment', '-gu', k);
+}
 const today = () => stamp().slice(0, 10);
 
 // Sesi project = sesi tmux bernama sama dengan folder. Ada di `tmux ls` = dianggap hidup (tidak pernah dimatikan).
@@ -158,6 +169,7 @@ async function acceptTrust(project, sess, dir) { // true = dipilih Yes, null = t
 async function startSession(project, sess, dir, resumeId) {
   const isServer = project === CFG.serverProject;
   // resumeId = id percakapan lama (claude --resume), kosong = sesi baru
+  cleanTmuxEnv();
   const r = tmux('new-session', '-d', '-s', sess, '-c', dir, '-x', '200', '-y', '50', claudeCmd([...(resumeId ? ['--resume', resumeId] : []),
     ...(isServer && CFG.serverAll ? ['--append-system-prompt-file', quotePath(SERVER_RULES)] : []), '--permission-mode', (isServer && CFG.serverPermissionMode) || CFG.permissionMode]));
   if (r.status !== 0) { log(`${project}: gagal buat tmux:`, r.stderr.trim()); report(project, t('tmuxFail', { err: r.stderr.trim() })); return false; }

@@ -9,9 +9,13 @@ const val = k => (process.env[k] || '').trim();       // dibaca saat dipakai: .e
 // Env untuk sesi Claude. Penanda milik sesi Claude lain dibuang: kalau pm2/psmux pertama kali dinyalakan dari dalam
 // Claude Code, sesi baru dianggap sesi anak dan transkripnya tidak disimpan ("resume session" jadi tidak jalan).
 let cleanEnv = null;
+const hidden = new Set();
+/** Variabel yang tidak boleh diwarisi sesi Claude (setelan & token instance dispatch). */
+export function hideFromSessions(keys) { for (const k of keys) hidden.add(k.toUpperCase()); cleanEnv = null; }
 export function sessionEnv() {
   if (cleanEnv) return cleanEnv;
   const e = { ...process.env };
+  for (const k of Object.keys(e)) if (hidden.has(k.toUpperCase())) delete e[k];
   // (yang disimpan: pengaturan yang memang dipasang user)
   if (e.CLAUDECODE || e.CLAUDE_CODE_CHILD_SESSION) for (const k of Object.keys(e))
     if (/^(CLAUDE|AI_AGENT$)/i.test(k) && !/^CLAUDE_(BIN|CONFIG_DIR|CODE_(GIT_BASH_PATH|USE_\w+|OAUTH_TOKEN|MAX_\w+))$/i.test(k)) delete e[k];
