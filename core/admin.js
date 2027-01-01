@@ -1,6 +1,7 @@
 // Web admin: one login in front of the instance UIs (gateway, dispatch), so they can be reached from outside
 // (Cloudflare Tunnel, reverse proxy, Tailscale) without exposing their ports.
 //   /login, /logout     password login (scrypt hash in data/admin/.env, set with: node scripts/wizard.mjs admin-password)
+//   /password           change that password (asks for the current one; logs out every other device)
 //   /                   list of instances
 //   /<instance>/...     proxied to 127.0.0.1:<PORT of data/<instance>/.env>, with its GATEWAY_TOKEN added
 //   /browser/           optional (ADMIN_BROWSER=1): a browser of this server in the page, see browser-view.js
@@ -64,6 +65,16 @@ function checkPassword(pw) {
   return got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 
+// Same format as `wizard.mjs admin-password`. Applies at once: the hash in memory changes too, so every old cookie is void.
+function savePassword(pw) {
+  const salt = crypto.randomBytes(16), hash = `scrypt$${salt.toString('hex')}$${crypto.scryptSync(pw, salt, 64).toString('hex')}`;
+  const f = path.join(DIR, '.env'), line = `ADMIN_PASSWORD_HASH=${hash}`, re = /^ADMIN_PASSWORD_HASH=.*$/m;
+  const txt = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+  fs.writeFileSync(f + '.tmp', re.test(txt) ? txt.replace(re, () => line) : txt + (txt && !txt.endsWith('\n') ? '\n' : '') + line + '\n', { mode: 0o600 });
+  fs.renameSync(f + '.tmp', f);
+  CFG.hash = hash;
+}
+
 // Brute force: 5 wrong per IP = locked 15 min; 20 wrong in total within 15 min = everyone locked 15 min.
 const LOCK_MS = 15 * 60000, fails = {}; let globalFails = [];
 const clientIp = req => (CFG.trustProxy && (req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0].trim())) || req.socket.remoteAddress || '?';
@@ -81,10 +92,16 @@ function noteFail(ip) {
 const TXT = {
   en: { title: 'WA assistant admin', password: 'Password', login: 'Log in', logout: 'Log out', wrong: 'Wrong password.',
         locked: 'Too many wrong attempts. Try again in 15 minutes.', notSet: 'No admin password yet. On the server run: node scripts/wizard.mjs admin-password',
-        none: 'No instances found in data/.', open: 'Open' },
+        none: 'No instances found in data/.', open: 'Open',
+        change: 'Change password', oldPw: 'Current password', newPw: 'New password (min. 12 characters)', again: 'New password again', save: 'Save', back: 'Back',
+        short: 'Too short: use at least 12 characters.', differ: 'The two new passwords are different.', same: 'That is the current password.', changed: 'Password changed. Other devices are logged out.',
+        waChanged: 'The web admin password was just changed. Was it not you? On the server run: node scripts/wizard.mjs admin-password, then pm2 restart wa-admin' },
   id: { title: 'Admin asisten WA', password: 'Sandi', login: 'Masuk', logout: 'Keluar', wrong: 'Sandi salah.',
         locked: 'Terlalu banyak salah sandi. Coba lagi 15 menit lagi.', notSet: 'Sandi admin belum diatur. Di server jalankan: node scripts/wizard.mjs admin-password',
-        none: 'Belum ada instance di data/.', open: 'Buka' },
+        none: 'Belum ada instance di data/.', open: 'Buka',
+        change: 'Ganti sandi', oldPw: 'Sandi sekarang', newPw: 'Sandi baru (min. 12 karakter)', again: 'Ulangi sandi baru', save: 'Simpan', back: 'Kembali',
+        short: 'Terlalu pendek: minimal 12 karakter.', differ: 'Dua sandi barunya tidak sama.', same: 'Itu sandi yang sekarang.', changed: 'Sandi sudah diganti. Perangkat lain otomatis keluar.',
+        waChanged: 'Sandi admin web barusan diganti. Bukan kamu? Di server jalankan: node scripts/wizard.mjs admin-password, lalu pm2 restart wa-admin' },
 }[LANG];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const page = body => `<!DOCTYPE html><html lang="${LANG}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${TXT.title}</title>
@@ -95,6 +112,8 @@ a.muted{display:inline-block;margin-top:14px}input,button,a.btn{box-sizing:borde
 const SEC = { 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'cache-control': 'no-store' };
 const html = (res, code, body, extra = {}) => { res.writeHead(code, { 'content-type': 'text/html; charset=utf-8', ...SEC, ...extra }); res.end(page(body)); };
 const loginForm = msg => `<form method="post" action="/login"><input type="password" name="password" placeholder="${TXT.password}" autofocus autocomplete="current-password" required><button>${TXT.login}</button>${msg ? `<div class="err">${esc(msg)}</div>` : ''}</form>`;
+const pwForm = (msg, ok) => `<form method="post" action="/password"><input type="text" name="u" value="admin" autocomplete="username" hidden>${[['old', TXT.oldPw, 'current-password'], ['new', TXT.newPw, 'new-password'], ['again', TXT.again, 'new-password']]
+  .map(([n, l, a]) => `<input type="password" name="${n}" placeholder="${l}" autocomplete="${a}"${n === 'old' ? '' : ' minlength="12" style="margin-top:10px"'} required>`).join('')}<button>${TXT.save}</button>${msg ? `<div class="${ok ? 'muted' : 'err'}">${esc(msg)}</div>` : ''}</form><p><a class="muted" href="/">${TXT.back}</a></p>`;
 const secure = req => req.headers['x-forwarded-proto'] === 'https' || !!req.headers['cf-connecting-ip'];
 
 // POST from another site: refused (the cookie is SameSite=Strict as well)
@@ -108,6 +127,7 @@ function sameOrigin(req) {
 }
 const readBody = (req, max = 4096) => new Promise((ok, no) => { let b = ''; req.on('data', d => { b += d; if (b.length > max) { no(new Error('too large')); req.destroy(); } }); req.on('end', () => ok(b)); });
 
+const newCookie = req => { const exp = Date.now() + CFG.days * 86400000; return `${COOKIE}=${exp}.${sign(exp)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${CFG.days * 86400}${secure(req) ? '; Secure' : ''}`; };
 const sessionId = req => (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(COOKIE + '=')) || '';
 const browser = createBrowserView({ root: ROOT, env, lang: LANG, html, esc, readBody, sessionId, log: m => console.log(`[${new Date().toISOString()}] ${m}`) });
 
@@ -124,8 +144,7 @@ const server = http.createServer(async (req, res) => {
       const pw = new URLSearchParams(await readBody(req)).get('password') || '';
       if (!checkPassword(pw)) { noteFail(ip); console.log(`[${new Date().toISOString()}] wrong password from ${ip}`); return html(res, 401, loginForm(locked(ip) ? TXT.locked : TXT.wrong)); }
       delete fails[ip];
-      const exp = Date.now() + CFG.days * 86400000;
-      res.writeHead(303, { location: '/', ...SEC, 'set-cookie': `${COOKIE}=${exp}.${sign(exp)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${CFG.days * 86400}${secure(req) ? '; Secure' : ''}` });
+      res.writeHead(303, { location: '/', ...SEC, 'set-cookie': newCookie(req) });
       return res.end();
     }
     if (p === '/logout' && req.method === 'POST') {
@@ -138,12 +157,25 @@ const server = http.createServer(async (req, res) => {
     }
     if (!sameOrigin(req)) { res.writeHead(403, SEC); return res.end('forbidden'); }
 
+    if (p === '/password') {
+      if (req.method !== 'POST') return html(res, 200, pwForm());
+      const ip = clientIp(req), q = new URLSearchParams(await readBody(req)), pw = q.get('new') || '';
+      if (locked(ip)) return html(res, 429, pwForm(TXT.locked));
+      if (!checkPassword(q.get('old') || '')) { noteFail(ip); console.log(`[${new Date().toISOString()}] change password: wrong current password from ${ip}`); return html(res, 401, pwForm(locked(ip) ? TXT.locked : TXT.wrong)); }
+      const bad = pw.length < 12 ? TXT.short : pw !== q.get('again') ? TXT.differ : checkPassword(pw) ? TXT.same : '';
+      if (bad) return html(res, 400, pwForm(bad));
+      savePassword(pw); delete fails[ip];
+      console.log(`[${new Date().toISOString()}] password changed from ${ip}`);
+      browser.notify(TXT.waChanged).then(ok => { if (!ok) console.log('password notice could not be sent'); });
+      return html(res, 200, `<p class="muted">${esc(TXT.changed)}</p><a class="btn" href="/">${TXT.back}</a>`, { 'set-cookie': newCookie(req) });
+    }
+
     const list = instances();
     if (p === '/' || p === '/login') {
       const names = Object.keys(list);
       let links = names.length ? names.map(n => `<a class="btn" href="/${n}/">${TXT.open} ${esc(n)}</a>`).join('') : `<p class="muted">${TXT.none}</p>`;
       if (browser.on) links += `<a class="btn" href="/browser/">${TXT.open} ${browser.title.toLowerCase()}</a>`;
-      return html(res, 200, `${links}<form class="out" method="post" action="/logout"><button>${TXT.logout}</button></form>`);
+      return html(res, 200, `${links}<p style="text-align:center"><a class="muted" href="/password">${TXT.change}</a></p><form class="out" method="post" action="/logout"><button>${TXT.logout}</button></form>`);
     }
     if (browser.on && (p === '/browser' || p.startsWith('/browser/'))) return await browser.handle(req, res, p, secure(req));
     const m = p.match(/^\/([\w-]+)(\/.*)?$/);

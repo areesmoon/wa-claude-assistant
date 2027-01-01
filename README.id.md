@@ -153,7 +153,7 @@ pm2 start ecosystem.config.cjs --only wa-admin && pm2 save
 ```
 
 Salah sandi 5 kali mengunci IP itu 15 menit (dan semua orang setelah total 20 kali). Sesi login berlaku 7 hari
-(`ADMIN_SESSION_DAYS` di `data/admin/.env`); ganti sandi = semua sesi keluar. Lalu buka port 3900 dengan salah satu
+(`ADMIN_SESSION_DAYS` di `data/admin/.env`); ganti sandi (di halamannya langsung, atau dengan perintah di atas) = semua sesi keluar. Lalu buka port 3900 dengan salah satu
 cara di bawah. Selalu pakai HTTPS: halaman ini mengendalikan nomor WhatsApp kamu.
 
 **Cloudflare Tunnel** (domain kamu ada di Cloudflare; tanpa buka port, HTTPS otomatis). Install

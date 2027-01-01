@@ -153,7 +153,7 @@ pm2 start ecosystem.config.cjs --only wa-admin && pm2 save
 ```
 
 Wrong passwords lock that IP for 15 minutes after 5 tries (and everyone after 20 tries in total). Sessions last
-7 days (`ADMIN_SESSION_DAYS` in `data/admin/.env`); changing the password logs everyone out. Then make port 3900
+7 days (`ADMIN_SESSION_DAYS` in `data/admin/.env`); changing the password (on the page itself, or with the command above) logs everyone out. Then make port 3900
 reachable in one of these ways. Always use HTTPS: this page controls your WhatsApp numbers.
 
 **Cloudflare Tunnel** (your domain on Cloudflare; no open ports, HTTPS included). Install

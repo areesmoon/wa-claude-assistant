@@ -65,7 +65,7 @@ export function createBrowserView({ root, env, lang, html, esc, readBody, sessio
 
   function sendCode(text) {
     return new Promise(ok => {
-      const c = execFile(process.execPath, [path.join(root, 'dispatch', 'gw.js'), 'send', CFG.project, '--stdin'], { timeout: 60000 }, e => ok(!e));
+      const c = execFile(process.execPath, [path.join(root, 'dispatch', 'gw.js'), 'send', CFG.project, '--stdin'], { timeout: 60000, windowsHide: true }, e => ok(!e));
       c.stdin.on('error', () => {}); c.stdin.end(text);
     });
   }
@@ -226,5 +226,5 @@ setInterval(async()=>{const u=used;used=false;try{const r=await fetch('/browser/
     for (const [a, b] of [[up, socket], [socket, up]]) { r.sockets.add(a); a.on('error', () => b.destroy()); a.on('close', () => { r.sockets.delete(a); b.destroy(); }); }
   }
   for (const s of ['SIGINT', 'SIGTERM']) if (CFG.on) process.once(s, () => { Promise.race([stop('admin restart'), sleep(1400)]).finally(() => process.exit(0)); });
-  return { on: CFG.on, title: T.title, handle, upgrade };
+  return { on: CFG.on, title: T.title, handle, upgrade, notify: sendCode };
 }
