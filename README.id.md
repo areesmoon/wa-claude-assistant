@@ -49,7 +49,7 @@ membangunkannya.
 
 ## Kebutuhan
 
-- Server Linux (distro dengan apt, dnf, yum, pacman, atau zypper; dites di AlmaLinux 9).
+- Server Linux (distro dengan apt, dnf, yum, pacman, atau zypper; dites di AlmaLinux 9), atau Windows 10/11 (lihat [Windows](#windows-native-tanpa-wsl)).
 - **git**, **tmux**, **curl**, **Node.js ≥ 20.12**, **pm2**, **python3** (+ Pillow untuk screenshot layar).
 - **Claude Code** yang sudah login ke akunmu.
 - Dua nomor WhatsApp. Satu untuk **asisten** (nomor cadangan). Satu lagi **nomor pribadimu**, dipakai untuk
@@ -87,6 +87,28 @@ bisa dilewati.
 10. **Boot & tes.** Menjalankan `pm2 save` dan `pm2 startup`, lalu mengirim pesan tes ke WhatsApp-mu.
 
 Cek semuanya kapan pun dengan `bash setup.sh doctor`.
+
+## Windows (native, tanpa WSL)
+
+Kodenya sama, tmux diganti [psmux](https://github.com/psmux/psmux). Di PowerShell:
+
+```powershell
+git clone https://github.com/areesmoon/wa-claude-assistant.git
+cd wa-claude-assistant
+powershell -ExecutionPolicy Bypass -File setup.ps1          # tambah "doctor" untuk cek saja
+```
+
+Wizard menawarkan memasang yang belum ada lewat winget (Git for Windows, psmux, Node.js), lalu langkahnya sama seperti
+di atas. Bedanya dari Linux:
+
+- Jalan saat kamu **login** (shortcut di folder Startup), bukan saat boot. Matikan sleep kalau PC harus selalu bisa dihubungi.
+- Lihat sesi secara langsung: `psmux attach -t project-a`.
+- Sesi menjalankan perintahnya di Git Bash. Di PowerShell, `bash` bisa berarti WSL, jadi jangan jalankan `report.sh` dari sana.
+- Sesi yang dibuka waker tidak meng-update Claude Code sendiri: sesi yang ditutup di tengah update merusak `claude.exe`.
+  Update sendiri saat tidak ada sesi yang jalan.
+- Path lengkap program disimpan di `data/dispatch/.env` (`CLAUDE_BIN`, `TMUX_BIN`, `PYTHON_BIN`). Jalankan `setup.ps1` lagi
+  setelah ganti versi Node.
+- Jangan tautkan nomor asisten yang sama di server dan PC: keduanya akan mengerjakan setiap perintah.
 
 ## Cara pakai
 
@@ -209,7 +231,7 @@ node ~/wa-gateway/gw.js read|log|send <project> ...       # chat klien (send: --
 ## Isi repo
 
 ```
-setup.sh            wizard setup (dan `setup.sh doctor`)
+setup.sh            wizard setup (dan `setup.sh doctor`); setup.ps1 = versi Windows
 core/               server WhatsApp (Baileys + API HTTP + UI web), CLI, penunggu, daftar project, teks pesan (i18n.js)
 dispatch/ gateway/  pintu masuk per instance; ~/wa-dispatch dan ~/wa-gateway menunjuk ke sini
 waker/              dispatch-waker + pembuat screenshot tmux

@@ -49,7 +49,7 @@ wakes it immediately.
 
 ## Requirements
 
-- A Linux server (any distro with apt, dnf, yum, pacman or zypper; tested on AlmaLinux 9).
+- A Linux server (any distro with apt, dnf, yum, pacman or zypper; tested on AlmaLinux 9), or Windows 10/11 (see [Windows](#windows-native-no-wsl)).
 - **git**, **tmux**, **curl**, **Node.js ≥ 20.12**, **pm2**, **python3** (+ Pillow for screen screenshots).
 - **Claude Code**, logged in to your account.
 - Two WhatsApp numbers. One is the **assistant** (a spare number). The other is your **personal number**, which you
@@ -87,6 +87,28 @@ lets you skip them.
 10. **Boot and test.** It runs `pm2 save` and `pm2 startup`, then sends a test message to your WhatsApp.
 
 Check everything later with `bash setup.sh doctor`.
+
+## Windows (native, no WSL)
+
+Same code, with [psmux](https://github.com/psmux/psmux) in place of tmux. In PowerShell:
+
+```powershell
+git clone https://github.com/areesmoon/wa-claude-assistant.git
+cd wa-claude-assistant
+powershell -ExecutionPolicy Bypass -File setup.ps1          # add "doctor" to only check
+```
+
+The wizard offers to install what is missing with winget (Git for Windows, psmux, Node.js) and follows the same steps
+as above. Differences from Linux:
+
+- It starts when you **log in** (a shortcut in the Startup folder), not at boot. Turn off sleep if the PC must stay reachable.
+- Watch a session with `psmux attach -t project-a`.
+- Sessions run their commands in Git Bash. In PowerShell, `bash` can mean WSL, so do not run `report.sh` from there.
+- Sessions started by the waker do not update Claude Code themselves: closing one halfway through an update breaks
+  `claude.exe`. Update it yourself while no session is running.
+- Full program paths are saved in `data/dispatch/.env` (`CLAUDE_BIN`, `TMUX_BIN`, `PYTHON_BIN`). Run `setup.ps1` again after
+  changing your Node version.
+- Do not link the same assistant number on a server and a PC: both would act on every command.
 
 ## Using it
 
@@ -209,7 +231,7 @@ node ~/wa-gateway/gw.js read|log|send <project> ...       # client chat (send: -
 ## Files
 
 ```
-setup.sh            setup wizard (and `setup.sh doctor`)
+setup.sh            setup wizard (and `setup.sh doctor`); setup.ps1 = the same for Windows
 core/               WhatsApp server (Baileys + HTTP API + web UI), CLI, waiter, project list, messages (i18n.js)
 dispatch/ gateway/  per-instance entry points; ~/wa-dispatch and ~/wa-gateway link here
 waker/              dispatch-waker + tmux screenshot helper

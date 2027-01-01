@@ -3,6 +3,7 @@
 //   node scripts/wizard.mjs status <instance>                  -> prints {status, me, hasSession}
 //   node scripts/wizard.mjs link <instance> [timeoutSec]       -> shows the QR / pairing code in the terminal until linked
 //   node scripts/wizard.mjs add-contact <instance> <number> <name> <project>
+//   node scripts/wizard.mjs pm2-path <pm2 name>                -> path of the script behind that pm2 name (empty = not in pm2)
 //   node scripts/wizard.mjs admin-password                    -> asks for the web admin password (hidden), stores a scrypt hash
 import fs from 'fs';
 import path from 'path';
@@ -15,6 +16,7 @@ const [cmd, instance, ...rest] = process.argv.slice(2);
 
 // Hidden prompt (characters are not echoed)
 function askHidden(q) {
+  if (process.platform === 'win32') return askHiddenWin(q);
   return new Promise((ok, no) => { // reads /dev/tty byte by byte with echo off
     const tty = fs.openSync('/dev/tty', 'r+');
     const out = s => fs.writeSync(tty, s);
@@ -37,6 +39,25 @@ function askHidden(q) {
   });
 }
 
+// Windows: tidak ada /dev/tty + stty, jadi lewat mode raw terminal
+function askHiddenWin(q) {
+  return new Promise((ok, no) => {
+    const i = process.stdin;
+    if (!i.isTTY) return no(new Error('run this in a terminal'));
+    process.stdout.write(q); i.setRawMode(true); i.setEncoding('utf8'); i.resume();
+    let buf = '';
+    const end = (f, v) => { i.off('data', on); i.setRawMode(false); i.pause(); process.stdout.write('\n'); f(v); };
+    const on = s => {
+      for (const c of s) {
+        if (c === '\r' || c === '\n') return end(ok, buf);
+        if (c === '\u0003') return end(no, new Error('cancelled'));
+        if (c === '\b' || c === '\u007f') buf = buf.slice(0, -1); else buf += c;
+      }
+    };
+    i.on('data', on);
+  });
+}
+
 if (cmd === 'admin-password') {
   try {
     const a = await askHidden('New web admin password (min. 12 characters): ');
@@ -53,6 +74,13 @@ if (cmd === 'admin-password') {
     console.log('Saved to data/admin/.env (hash only). Apply it with: pm2 restart wa-admin');
     process.exit(0);
   } catch (e) { console.error(e.message); process.exit(1); }
+}
+if (cmd === 'pm2-path' && instance) { // setup.ps1: milik program mana nama pm2 ini?
+  const out = execSync('pm2 jlist', { encoding: 'utf8', windowsHide: true, maxBuffer: 1 << 26 });
+  const at = out.search(/\[(\{|\]\s*$)/);
+  const p = (at < 0 ? [] : JSON.parse(out.slice(at))).find(x => x.name === instance);
+  if (p) console.log(p.pm2_env?.pm_exec_path || 'unknown');
+  process.exit(0);
 }
 if (!cmd || !instance) { console.error('usage: wizard.mjs status|link|add-contact <instance> ... | admin-password'); process.exit(2); }
 const DATA = path.join(ROOT, 'data', instance);

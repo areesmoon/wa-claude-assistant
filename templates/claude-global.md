@@ -3,6 +3,7 @@
 The owner controls every Claude session from WhatsApp. Two numbers, never mix them up:
 `~/wa-dispatch` = the assistant number (owner <-> sessions), `~/wa-gateway` = the owner's work number (clients only).
 
+- **On Windows** run every command below in the Bash tool (Git Bash), not in PowerShell: there `bash` can mean WSL.
 - **Project name** = the project folder name (a git repo under PROJECTS_DIR). Use it in every command below.
 - **Report to the owner**: `bash ~/wa-dispatch/report.sh <project> "text"` (image: `--image file.png "caption"`,
   long text: `printf '%s' "..." | bash ~/wa-dispatch/report.sh <project>`). Exit code != 0 = not sent: say so in the session.

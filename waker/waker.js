@@ -20,14 +20,14 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { projectList } from '../core/projects.js';
 import { t, stamp, when } from '../core/i18n.js';
+import { run, tmux as tmuxRun, pythonBin, claudeCmd, processArgs, parseProjectDirs, realDir } from '../core/platform.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));            // kode waker (pane-shot.py)
 const DATA = path.resolve(process.env.WA_DATA || path.join(DIR, '..', 'data', 'dispatch')); // data instance dispatch
-const REPORT = path.join(DIR, '..', 'dispatch', 'report.sh');
+const GW = path.join(DIR, '..', 'dispatch', 'gw.js');
 try { process.loadEnvFile(path.join(DATA, '.env')); } catch { /* opsional */ }
 const env = (k, d) => (process.env[k] ?? '') === '' ? d : process.env[k];
 const CFG = {
@@ -46,9 +46,9 @@ const CFG = {
 const idleClose = Object.fromEntries(env('WAKER_IDLE_CLOSE', CFG.serverProject ? `${CFG.serverProject}:30` : '').split(',')
   .map(x => x.split(':').map(y => y.trim())).filter(([k, v]) => k && Number(v) > 0).map(([k, v]) => [k.toLowerCase(), Number(v) * 60000]));
 // project:folder kalau foldernya bukan /root/<project>. @claude default = server/ di repo ini.
-const projectDirs = Object.fromEntries(env('WAKER_PROJECT_DIRS', '').split(',').map(x => x.split(':').map(y => y.trim())).filter(([k, v]) => k && v));
+const projectDirs = parseProjectDirs(env('WAKER_PROJECT_DIRS', ''));
 if (CFG.serverProject && !projectDirs[CFG.serverProject]) projectDirs[CFG.serverProject] = path.resolve(DIR, '..', 'server');
-const projectDir = p => projectDirs[p] || path.join(CFG.root, p);
+const projectDir = p => realDir(projectDirs[p] || path.join(CFG.root, p));
 // project = DISPATCH_PROJECTS + repo git di DISPATCH_PROJECTS_DIR (default /root); repo baru dikenal tanpa restart
 const projects = projectList([...env('DISPATCH_PROJECTS', '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean), ...(CFG.serverProject ? [CFG.serverProject] : [])], CFG.root);
 Object.defineProperty(CFG, 'projects', { get: projects, enumerable: true });
@@ -71,27 +71,34 @@ async function api(p, method = 'GET') {
 }
 // sess diisi = ikut kirim screenshot layar tmux sesi itu (untuk laporan kendala)
 function report(project, text, sess) {
-  let args = [project, text];
+  let args = ['--stdin'];
   if (sess) {
     const img = path.join(LOGS, 'media', `pane-${project}.png`);
     try { fs.mkdirSync(path.dirname(img), { recursive: true }); } catch { /* */ }
-    if (spawnSync('python3', [path.join(DIR, 'pane-shot.py'), sess, img]).status === 0) args = [project, '--image', img, text];
+    if (run(pythonBin(), [path.join(DIR, 'pane-shot.py'), sess, img], { timeout: 30000 }).status === 0) args = ['--image', img, text];
   }
-  const r = spawnSync('bash', [REPORT, ...args], { encoding: 'utf8' });
-  if (r.status !== 0) log(`gagal lapor ${project}:`, (r.stderr || '').trim());
+  // langsung ke gw.js, bukan report.sh: di Windows `bash` bisa berarti WSL
+  const r = run(process.execPath, [GW, 'send', project, '--raw', ...args], { input: text, env: { ...process.env, WA_DATA: DATA } });
+  if (r.status !== 0) {
+    log(`gagal lapor ${project}:`, r.stderr.trim());
+    fs.appendFileSync(path.join(LOGS, 'report-failed.log'), `[${stamp()}] FAILED (rc=${r.status}) [${project}]: ${text}\n`);
+  }
 }
-const tmux = (...a) => spawnSync('tmux', a, { encoding: 'utf8' });
+// Daftar sesi disimpan sebentar: satu panggilan tmux di Windows ~60-100 md, dan tick menanyakannya untuk tiap project.
+let sessCache = { at: 0, list: [] };
+const tmux = (...a) => { if (/^(new-session|kill-session|send-keys)$/.test(a[0])) sessCache.at = 0; return tmuxRun(...a); };
 const today = () => stamp().slice(0, 10);
 
 // Sesi project = sesi tmux bernama sama dengan folder. Ada di `tmux ls` = dianggap hidup (tidak pernah dimatikan).
-const sessionExists = sess => tmux('list-sessions', '-F', '#{session_name}').stdout.split('\n').includes(sess);
+const sessionExists = sess => {
+  if (Date.now() - sessCache.at > 1000) sessCache = { list: tmux('list-sessions', '-F', '#{session_name}').stdout.split(/\r?\n/), at: Date.now() };
+  return sessCache.list.includes(sess);
+};
 // Sesi yang dijalankan dengan perintah `claude remote-control` (server) tidak bisa diketik.
 // Sesi `claude` biasa yang di dalamnya diketik /remote-control bisa: tetap muncul di claude.ai dan bisa diketik.
 function isRemoteServer(sess) {
   const pid = tmux('display-message', '-p', '-t', `=${sess}:`, '#{pane_pid}').stdout.trim();
-  if (!/^\d+$/.test(pid)) return false;
-  const r = spawnSync('ps', ['-o', 'args=', '--ppid', pid, '-p', pid], { encoding: 'utf8' });
-  return /claude\S* remote-control/.test(r.stdout || '');
+  return /claude\S* remote-control/.test(processArgs(pid));
 }
 
 // ---------- Remote Control lewat chat ----------
@@ -124,7 +131,8 @@ async function waitIdle(sess, ms = 120000) {
 }
 
 // Teks dialognya berubah antar versi Claude Code ("Trust this folder?" / "Trust this repository?"), jadi dicocokkan longgar.
-const TRUST_Q = /Trust this (folder|repository|directory|project|workspace)\?/;
+// Versi 2.1.3xx: pertanyaannya jadi "Is this a project you created or one you trust?", pilihannya tetap "Yes, I trust this folder".
+const TRUST_Q = /Trust this (folder|repository|directory|project|workspace)\?|^\s*(❯\s*)?(\d\.\s*)?Yes, I trust this (folder|repository|directory|project|workspace)\s*$/m;
 const TRUST_YES = /❯\s*(\d\.\s*)?Yes, I trust this (folder|repository|directory|project|workspace)/;
 async function acceptTrust(project, sess, dir) { // true = dipilih Yes, null = tidak ada dialog, false = gagal
   if (!TRUST_Q.test(tail(sess))) return null;
@@ -144,7 +152,7 @@ async function acceptTrust(project, sess, dir) { // true = dipilih Yes, null = t
 }
 async function startSession(project, sess, dir, resumeId) {
   // resumeId = id percakapan lama (claude --resume), kosong = sesi baru
-  const r = tmux('new-session', '-d', '-s', sess, '-c', dir, '-x', '200', '-y', '50', `claude${resumeId ? ' --resume ' + resumeId : ''} --permission-mode ${CFG.permissionMode}`);
+  const r = tmux('new-session', '-d', '-s', sess, '-c', dir, '-x', '200', '-y', '50', claudeCmd([...(resumeId ? ['--resume', resumeId] : []), '--permission-mode', CFG.permissionMode]));
   if (r.status !== 0) { log(`${project}: gagal buat tmux:`, r.stderr.trim()); report(project, t('tmuxFail', { err: r.stderr.trim() })); return false; }
   await sleep(12000); // tunggu tampilan claude siap
   // Folder yang belum pernah dibuka Claude menanyakan "Trust this folder?" (default "No, exit"). Kalau langsung diketik + Enter,
@@ -355,7 +363,7 @@ async function checkIdle(p) {
 async function wake(project) {
   const st = state[project];
   const dir = projectDir(project);
-  if (!fs.existsSync(dir)) { log(`${project}: folder ${dir} tidak ada`); report(project, t('wakeNoDir', { dir })); return; }
+  if (!fs.existsSync(dir)) { log(`${project}: folder ${dir} tidak ada`); report(project, t('wakeNoDir', { dir })); st.pendingSince = 0; save(); return; } // lapor sekali, bukan tiap tick
   if (st.day !== today()) { st.day = today(); st.wakes = 0; }
   if (st.wakes >= CFG.maxPerDay) {
     if (!st.limitNoticed) { report(project, t('limit', { max: CFG.maxPerDay, p: project })); st.limitNoticed = true; }

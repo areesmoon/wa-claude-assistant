@@ -8,7 +8,7 @@
 //   node gw.js send <project> --stdin               text from stdin (handy for long / multi-line text)
 //   node gw.js send <project> --image photo.jpg "caption"
 //   node gw.js send <project> --doc file.pdf "caption"
-// Send options: --to "Name" (when a project has >1 contact), --force (skip the "already answered by hand" check)
+// Send options: --to "Name" (when a project has >1 contact), --force (skip the "already answered by hand" check), --raw (keep a literal \n as is)
 // Address & token come from the instance .env (HOST, PORT, GATEWAY_TOKEN) or the GATEWAY_URL env var.
 import fs from 'fs';
 import path from 'path';
@@ -41,7 +41,7 @@ if (cmd === 'health') {
   const j = await call('GET', `/log/${project}?n=${Number(rest[0]) || 40}`);
   console.log(j.lines.join('\n'));
 } else if (cmd === 'send' && project) {
-  const opt = { to: undefined, force: false, split: false, stdin: false, image: undefined, doc: undefined };
+  const opt = { to: undefined, force: false, split: false, stdin: false, raw: false, image: undefined, doc: undefined };
   const words = [];
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
@@ -49,12 +49,15 @@ if (cmd === 'health') {
     else if (a === '--force') opt.force = true;
     else if (a === '--split') opt.split = true;
     else if (a === '--stdin') opt.stdin = true;
+    else if (a === '--raw') opt.raw = true;
     else if (a === '--image') opt.image = path.resolve(rest[++i]);
     else if (a === '--doc') opt.doc = path.resolve(rest[++i]);
     else words.push(a);
   }
   let text = opt.stdin ? fs.readFileSync(0, 'utf8') : words.join(' ');
-  text = text.replace(/\\n/g, '\n').trim();
+  // "\n" typed literally = new line, except inside a Windows path (D:\new\node_modules)
+  if (!opt.raw) text = text.replace(/\b[A-Za-z]:\\[^\s"'<>|]*|\\n/g, m => (m === '\\n' ? '\n' : m));
+  text = text.trim();
   const base = { to: opt.to, force: opt.force };
   if (opt.image || opt.doc) {
     const j = await call('POST', `/send/${project}`, { ...base, image: opt.image, document: opt.doc, caption: text });

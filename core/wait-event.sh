@@ -4,6 +4,7 @@
 #   bash wait-event.sh project-a
 # Juga keluar kalau gateway logout / error, supaya kabar buruk ikut membangunkan.
 # Log gateway dibaca dari logs/listener.out (arahkan output gateway ke sana, atau set GW_OUT).
+case "${OSTYPE:-}" in msys*|cygwin*) exec node "$(dirname "$0")/wait-event.js" "$@" ;; esac   # Windows (Git Bash)
 cd "${WA_DATA:?WA_DATA belum diisi (panggil lewat gateway/ atau dispatch/wait-event.sh)}"
 P="${1:?nama project}"
 EV="logs/$P.events"; OUT="${GW_OUT:-logs/listener.out}"
