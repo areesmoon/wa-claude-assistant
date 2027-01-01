@@ -21,6 +21,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { spawnSync } from 'child_process';
+import { parseEnv } from 'util';
 import { fileURLToPath } from 'url';
 import { projectList } from '../core/projects.js';
 import { t, stamp, when } from '../core/i18n.js';
@@ -80,7 +81,17 @@ function report(project, text, sess) {
   const r = spawnSync('bash', [REPORT, ...args], { encoding: 'utf8' });
   if (r.status !== 0) log(`gagal lapor ${project}:`, (r.stderr || '').trim());
 }
-const tmux = (...a) => spawnSync('tmux', a, { encoding: 'utf8' });
+// Setelan dispatch (WA_DATA, isi .env) jangan diwarisi sesi Claude: server tmux yang lahir dari waker menyimpannya
+// sebagai environment global, lalu perintah wa-gateway di semua sesi nyasar ke instance dispatch (30 Des 2026).
+const PRIVATE_ENV = ['WA_DATA'];
+try { PRIVATE_ENV.push(...Object.keys(parseEnv(fs.readFileSync(path.join(DATA, '.env'), 'utf8')))); } catch { /* opsional */ }
+const TMUX_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !PRIVATE_ENV.includes(k)));
+const tmux = (...a) => spawnSync('tmux', a, { encoding: 'utf8', env: TMUX_ENV });
+// Server tmux yang sudah telanjur menyimpan setelan itu dibersihkan (cuma yang nilainya sama persis dengan milik waker).
+function cleanTmuxEnv() {
+  const cur = new Set((tmux('show-environment', '-g').stdout || '').split('\n'));
+  for (const k of PRIVATE_ENV) if (cur.has(`${k}=${process.env[k]}`)) tmux('set-environment', '-gu', k);
+}
 const today = () => stamp().slice(0, 10);
 
 // Sesi project = sesi tmux bernama sama dengan folder. Ada di `tmux ls` = dianggap hidup (tidak pernah dimatikan).
@@ -144,6 +155,7 @@ async function acceptTrust(project, sess, dir) { // true = dipilih Yes, null = t
 }
 async function startSession(project, sess, dir, resumeId) {
   // resumeId = id percakapan lama (claude --resume), kosong = sesi baru
+  cleanTmuxEnv();
   const r = tmux('new-session', '-d', '-s', sess, '-c', dir, '-x', '200', '-y', '50', `claude${resumeId ? ' --resume ' + resumeId : ''} --permission-mode ${CFG.permissionMode}`);
   if (r.status !== 0) { log(`${project}: gagal buat tmux:`, r.stderr.trim()); report(project, t('tmuxFail', { err: r.stderr.trim() })); return false; }
   await sleep(12000); // tunggu tampilan claude siap

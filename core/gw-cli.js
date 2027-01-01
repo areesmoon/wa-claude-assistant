@@ -13,14 +13,17 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { parseEnv } from 'util';
 
 // Dipanggil lewat gateway/gw.js atau dispatch/gw.js (yang mengisi WA_DATA = folder data instance itu).
 const DIR = path.resolve(process.env.WA_DATA || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'gateway'));
-try { process.loadEnvFile(path.join(DIR, '.env')); } catch { /* opsional */ }
-const host = process.env.HOST && process.env.HOST !== '0.0.0.0' ? process.env.HOST : '127.0.0.1';
-const BASE = process.env.GATEWAY_URL || `http://${host}:${process.env.PORT || 3917}`;
+// Cuma dari .env instance, bukan process.env: PORT/HOST/token warisan instance lain bikin pesan nyasar.
+let ENV = {};
+try { ENV = parseEnv(fs.readFileSync(path.join(DIR, '.env'), 'utf8')); } catch { /* opsional */ }
+const host = ENV.HOST && ENV.HOST !== '0.0.0.0' ? ENV.HOST : '127.0.0.1';
+const BASE = process.env.GATEWAY_URL || `http://${host}:${ENV.PORT || 3917}`;
 const headers = { 'content-type': 'application/json' };
-if (process.env.GATEWAY_TOKEN) headers.authorization = `Bearer ${process.env.GATEWAY_TOKEN}`;
+if (ENV.GATEWAY_TOKEN) headers.authorization = `Bearer ${ENV.GATEWAY_TOKEN}`;
 
 async function call(method, p, body) {
   const r = await fetch(BASE + p, { method, headers, body: body ? JSON.stringify(body) : undefined });
