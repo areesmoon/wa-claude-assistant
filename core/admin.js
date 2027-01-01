@@ -3,12 +3,14 @@
 //   /login, /logout     password login (scrypt hash in data/admin/.env, set with: node scripts/wizard.mjs admin-password)
 //   /                   list of instances
 //   /<instance>/...     proxied to 127.0.0.1:<PORT of data/<instance>/.env>, with its GATEWAY_TOKEN added
+//   /browser/           optional (ADMIN_BROWSER=1): a browser of this server in the page, see browser-view.js
 // The instances themselves keep listening on localhost only.
 import fs from 'fs';
 import path from 'path';
 import http from 'http';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import { createBrowserView } from './browser-view.js';
 
 const CODE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(CODE_DIR, '..');
@@ -32,7 +34,7 @@ const LANG = (env('ASSISTANT_LANG', '') || readEnv(path.join(DATA, 'dispatch', '
 function instances() {
   const out = {};
   for (const name of (fs.existsSync(DATA) ? fs.readdirSync(DATA) : []).sort()) {
-    if (name === 'admin' || !/^[\w-]+$/.test(name)) continue;
+    if (name === 'admin' || name === 'browser' || !/^[\w-]+$/.test(name)) continue;
     const e = readEnv(path.join(DATA, name, '.env'));
     if (!e) continue;
     out[name] = { port: Number(e.PORT || (name === 'dispatch' ? 3921 : 3917)), token: e.GATEWAY_TOKEN || '' };
@@ -88,7 +90,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const page = body => `<!DOCTYPE html><html lang="${LANG}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${TXT.title}</title>
 <style>body{font-family:system-ui,sans-serif;background:#f4f5f7;margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center}
 .card{background:#fff;border-radius:12px;box-shadow:0 2px 12px #0001;padding:28px;width:min(360px,90vw)}h1{font-size:20px;margin:0 0 18px}
-input,button,a.btn{box-sizing:border-box;width:100%;font-size:16px;padding:11px;border-radius:8px;border:1px solid #ccd}button,a.btn{background:#128c7e;color:#fff;border:0;margin-top:12px;cursor:pointer;display:block;text-align:center;text-decoration:none}
+a.muted{display:inline-block;margin-top:14px}input,button,a.btn{box-sizing:border-box;width:100%;font-size:16px;padding:11px;border-radius:8px;border:1px solid #ccd}button,a.btn{background:#128c7e;color:#fff;border:0;margin-top:12px;cursor:pointer;display:block;text-align:center;text-decoration:none}
 .err{color:#b00020;margin-top:10px}.muted{color:#667;font-size:14px}form.out button{background:#eee;color:#333}</style></head><body><div class="card"><h1>${TXT.title}</h1>${body}</div></body></html>`;
 const SEC = { 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'cache-control': 'no-store' };
 const html = (res, code, body, extra = {}) => { res.writeHead(code, { 'content-type': 'text/html; charset=utf-8', ...SEC, ...extra }); res.end(page(body)); };
@@ -106,7 +108,10 @@ function sameOrigin(req) {
 }
 const readBody = (req, max = 4096) => new Promise((ok, no) => { let b = ''; req.on('data', d => { b += d; if (b.length > max) { no(new Error('too large')); req.destroy(); } }); req.on('end', () => ok(b)); });
 
-http.createServer(async (req, res) => {
+const sessionId = req => (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(COOKIE + '=')) || '';
+const browser = createBrowserView({ root: ROOT, env, lang: LANG, html, esc, readBody, sessionId, log: m => console.log(`[${new Date().toISOString()}] ${m}`) });
+
+const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
@@ -136,9 +141,11 @@ http.createServer(async (req, res) => {
     const list = instances();
     if (p === '/' || p === '/login') {
       const names = Object.keys(list);
-      const links = names.length ? names.map(n => `<a class="btn" href="/${n}/">${TXT.open} ${esc(n)}</a>`).join('') : `<p class="muted">${TXT.none}</p>`;
+      let links = names.length ? names.map(n => `<a class="btn" href="/${n}/">${TXT.open} ${esc(n)}</a>`).join('') : `<p class="muted">${TXT.none}</p>`;
+      if (browser.on) links += `<a class="btn" href="/browser/">${TXT.open} ${browser.title.toLowerCase()}</a>`;
       return html(res, 200, `${links}<form class="out" method="post" action="/logout"><button>${TXT.logout}</button></form>`);
     }
+    if (browser.on && (p === '/browser' || p.startsWith('/browser/'))) return await browser.handle(req, res, p, secure(req));
     const m = p.match(/^\/([\w-]+)(\/.*)?$/);
     const inst = m && list[m[1]];
     if (!inst) { res.writeHead(404, SEC); return res.end('not found'); }
@@ -158,4 +165,11 @@ http.createServer(async (req, res) => {
     res.end('error');
     console.log('error:', e.message);
   }
-}).listen(CFG.port, CFG.host, () => console.log(`admin on http://${CFG.host}:${CFG.port} (${CFG.hash ? 'password set' : 'NO PASSWORD SET'}; instances: ${Object.keys(instances()).join(', ') || '-'})`));
+});
+// WebSocket: only the browser view uses it. Browsers always send Origin here, so it is required.
+server.on('upgrade', (req, socket, head) => {
+  socket.on('error', () => {});
+  let same = false; try { same = new URL(req.headers.origin).host === req.headers.host; } catch { /* no origin */ }
+  browser.upgrade(req, socket, head, same && loggedIn(req));
+});
+server.listen(CFG.port, CFG.host, () => console.log(`admin on http://${CFG.host}:${CFG.port} (${CFG.hash ? 'password set' : 'NO PASSWORD SET'}; instances: ${Object.keys(instances()).join(', ') || '-'})`));

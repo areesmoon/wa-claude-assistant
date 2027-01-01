@@ -192,6 +192,22 @@ Contacts are stored in `data/<instance>/contacts.json`. A contact's `project` ca
 
 **Groups (work number only).** A WhatsApp group can be a project contact too: in *Add contact*, pick the 👥 group from the list (its id ends in `@g.us`). Every message in that group reaches the session as `Sender: text`, and `send` posts into the group. Groups that aren't registered are ignored, and the assistant number never reads groups. Tell the session in its CLAUDE.md when to answer, for example only when a message is about the project.
 
+### Browser on the server (optional, Linux)
+
+Lets you log in to a website by hand in a Chromium of the server, from your laptop or phone. Claude's Playwright MCP can
+then use that login (start it with `--user-data-dir ~/.browser-profile`) without ever seeing your password.
+Needs chromium, Xvfb, x11vnc, websockify and noVNC. Turn it on in `data/admin/.env`, then `pm2 restart wa-admin`:
+
+```bash
+ADMIN_BROWSER=1
+# BROWSER_PROFILE=/root/.browser-profile   NOVNC_DIR=/usr/share/novnc
+# BROWSER_IDLE_MIN=15   BROWSER_MAX_MIN=60   BROWSER_CODE_PROJECT=claude   (contacts of this project get the code)
+```
+
+Web admin → **Open browser** → type the address → enter the one-time code the assistant number sends you → log in → **Done**.
+Nothing runs before the code is accepted, and it closes by itself when idle. Whoever gets in here controls a browser with
+your logins that runs as the user of `wa-admin`, so keep the password strong and prefer Access or Tailscale in front of it.
+
 ## Configuration
 
 Settings live in `data/dispatch/.env` and `data/gateway/.env`. The wizard creates them from
