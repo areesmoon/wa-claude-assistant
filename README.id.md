@@ -108,6 +108,7 @@ di atas. Bedanya dari Linux:
   Update sendiri saat tidak ada sesi yang jalan.
 - Path lengkap program disimpan di `data/dispatch/.env` (`CLAUDE_BIN`, `TMUX_BIN`, `PYTHON_BIN`). Jalankan `setup.ps1` lagi
   setelah ganti versi Node.
+- Port bisa berbeda dari bawaan: di sebagian PC Windows mencadangkan 3921 (`listen EACCES`), lalu wizard memakai 921.
 - Jangan tautkan nomor asisten yang sama di server dan PC: keduanya akan mengerjakan setiap perintah.
 
 ## Cara pakai
@@ -209,6 +210,8 @@ Pengaturan ada di `data/dispatch/.env` dan `data/gateway/.env`. Wizard membuatny
 | `WAKER_MAX_PER_DAY` | 20 | Maksimal bangun otomatis per project per hari. |
 | `WAKER_AUTO_RC` | 0 | `1` = sesi baru langsung menyalakan Remote Control. |
 | `SERVER_PROJECT` | `claude` | Nama project perawatan server. Kosongkan untuk mematikan. |
+| `SERVER_ALL_PROJECTS` | 0 | `1` = folder kerja `@claude` adalah `PROJECTS_DIR` (semua project), bukan `server/`. |
+| `SERVER_PERMISSION_MODE` | – | Mode izin khusus `@claude`. Pakai `default` bersama `SERVER_ALL_PROJECTS=1`. |
 | `WAKER_IDLE_CLOSE` | `claude:30` | Menutup sesi yang diam, mis. `claude:30,project-a:120`. |
 | `WAKER_RELAY_PERMISSION` | 1 | Teruskan dialog izin ke chat. |
 | `MAX_PER_HOUR` | 20 (gateway) | Batas pesan keluar per project per jam. |

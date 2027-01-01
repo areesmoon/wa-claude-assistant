@@ -34,11 +34,13 @@ export function run(cmd, args, opts = {}) {
 export const tmuxBin = () => val('TMUX_BIN') || 'tmux';
 export const pythonBin = () => val('PYTHON_BIN') || (IS_WIN ? 'python' : 'python3');
 export const tmux = (...a) => run(tmuxBin(), a, { env: sessionEnv() });
+/** Kutip path untuk perintah tmux/psmux. "\" di akhir dibuang (D:\ -> D:/), karena di Windows akan meloloskan tanda kutip. */
+export const quotePath = p => (IS_WIN ? `"${p.replace(/\\+$/, m => (/^[A-Za-z]:\\+$/.test(p) ? '/' : ''))}"` : `'${p.replace(/'/g, "'\\''")}'`);
 /** Perintah claude untuk `tmux new-session` (CLAUDE_BIN = path lengkap, diisi setup.ps1). */
 export function claudeCmd(args) {
   const bin = val('CLAUDE_BIN');
   if (!bin) return ['claude', ...args].join(' ');
-  return [IS_WIN ? `"${bin}"` : /* psmux menjalankannya langsung, gaya PowerShell (& '...') ditolak */`'${bin.replace(/'/g, "'\\''")}'`, ...args].join(' ');
+  return [quotePath(bin), ...args].join(' '); // psmux menjalankannya langsung: gaya PowerShell (& '...') ditolak
 }
 
 const argsCache = new Map(); // pid -> { at, out }; di Windows membaca daftar proses butuh ~1 dtk

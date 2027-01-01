@@ -23,7 +23,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { projectList } from '../core/projects.js';
 import { t, stamp, when } from '../core/i18n.js';
-import { run, tmux as tmuxRun, pythonBin, claudeCmd, processArgs, parseProjectDirs, realDir } from '../core/platform.js';
+import { run, tmux as tmuxRun, pythonBin, claudeCmd, quotePath, processArgs, parseProjectDirs, realDir } from '../core/platform.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));            // kode waker (pane-shot.py)
 const DATA = path.resolve(process.env.WA_DATA || path.join(DIR, '..', 'data', 'dispatch')); // data instance dispatch
@@ -40,6 +40,8 @@ const CFG = {
   root: env('PROJECTS_DIR', env('WAKER_PROJECT_ROOT', env('DISPATCH_PROJECTS_DIR', os.homedir()))),
   autoRc: env('WAKER_AUTO_RC', '0') === '1',
   serverProject: env('SERVER_PROJECT', 'claude').toLowerCase(),        // kosongkan = @claude mati
+  serverAll: env('SERVER_ALL_PROJECTS', '0') === '1',                  // @claude bekerja di PROJECTS_DIR (semua project)
+  serverPermissionMode: env('SERVER_PERMISSION_MODE', ''),             // kosong = sama dengan WAKER_PERMISSION_MODE
   relayPermission: env('WAKER_RELAY_PERMISSION', '1') === '1',
 };
 // project:menit, mis. "claude:30,project-a:120" -> sesi ditutup otomatis setelah diam sekian menit
@@ -47,7 +49,10 @@ const idleClose = Object.fromEntries(env('WAKER_IDLE_CLOSE', CFG.serverProject ?
   .map(x => x.split(':').map(y => y.trim())).filter(([k, v]) => k && Number(v) > 0).map(([k, v]) => [k.toLowerCase(), Number(v) * 60000]));
 // project:folder kalau foldernya bukan /root/<project>. @claude default = server/ di repo ini.
 const projectDirs = parseProjectDirs(env('WAKER_PROJECT_DIRS', ''));
-if (CFG.serverProject && !projectDirs[CFG.serverProject]) projectDirs[CFG.serverProject] = path.resolve(DIR, '..', 'server');
+// SERVER_ALL_PROJECTS=1: foldernya PROJECTS_DIR, aturannya (server/CLAUDE.md) dimuat lewat --append-system-prompt-file. Jangan taruh
+// CLAUDE.md di PROJECTS_DIR: file di folder induk ikut terbaca oleh sesi semua project di bawahnya.
+const SERVER_RULES = path.resolve(DIR, '..', 'server', 'CLAUDE.md');
+if (CFG.serverProject && !projectDirs[CFG.serverProject]) projectDirs[CFG.serverProject] = CFG.serverAll ? CFG.root : path.dirname(SERVER_RULES);
 const projectDir = p => realDir(projectDirs[p] || path.join(CFG.root, p));
 // project = DISPATCH_PROJECTS + repo git di DISPATCH_PROJECTS_DIR (default /root); repo baru dikenal tanpa restart
 const projects = projectList([...env('DISPATCH_PROJECTS', '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean), ...(CFG.serverProject ? [CFG.serverProject] : [])], CFG.root);
@@ -151,8 +156,10 @@ async function acceptTrust(project, sess, dir) { // true = dipilih Yes, null = t
   return false;
 }
 async function startSession(project, sess, dir, resumeId) {
+  const isServer = project === CFG.serverProject;
   // resumeId = id percakapan lama (claude --resume), kosong = sesi baru
-  const r = tmux('new-session', '-d', '-s', sess, '-c', dir, '-x', '200', '-y', '50', claudeCmd([...(resumeId ? ['--resume', resumeId] : []), '--permission-mode', CFG.permissionMode]));
+  const r = tmux('new-session', '-d', '-s', sess, '-c', dir, '-x', '200', '-y', '50', claudeCmd([...(resumeId ? ['--resume', resumeId] : []),
+    ...(isServer && CFG.serverAll ? ['--append-system-prompt-file', quotePath(SERVER_RULES)] : []), '--permission-mode', (isServer && CFG.serverPermissionMode) || CFG.permissionMode]));
   if (r.status !== 0) { log(`${project}: gagal buat tmux:`, r.stderr.trim()); report(project, t('tmuxFail', { err: r.stderr.trim() })); return false; }
   await sleep(12000); // tunggu tampilan claude siap
   // Folder yang belum pernah dibuka Claude menanyakan "Trust this folder?" (default "No, exit"). Kalau langsung diketik + Enter,

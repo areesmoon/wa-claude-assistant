@@ -126,7 +126,12 @@ try {
   } else if (cmd === 'add-contact') {
     const [number, name, project] = rest;
     await waitUp();
-    const j = await api('POST', '/api/contacts', { key: number, name, project });
+    const body = { key: number, name, project };
+    const j = await api('POST', '/api/contacts', body).catch(e => { // already registered (setup run again): update it
+      const key = e.message.match(/^nomor (\S+) sudah terdaftar/)?.[1];
+      if (!key) throw e;
+      return api('POST', '/api/contacts', { ...body, oldKey: key });
+    });
     console.log(`Saved contact ${name} (${j.key}) -> ${project}`);
   } else { console.error(`unknown command ${cmd}`); process.exit(2); }
 } catch (e) { console.error('Error:', e.message); process.exit(1); }

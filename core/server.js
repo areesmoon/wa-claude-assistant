@@ -644,7 +644,8 @@ async function start() {
       }
       if (!wantRun) { status = 'stopped'; return; }
       status = 'connecting';
-      log(`koneksi putus (kode ${code}), sambung ulang 5 dtk...`);
+      const err = lastDisconnect?.error;
+      log(`koneksi putus (kode ${code}${err?.message ? `: ${err.message}${err.data?.message && err.data.message !== err.message ? ` / ${err.data.message}` : ''}` : ''}), sambung ulang 5 dtk...`);
       reconnectTimer = setTimeout(() => { if (wantRun && !sock) start().catch(e => log('error:', e.message)); }, 5000);
     }
   });

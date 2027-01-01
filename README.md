@@ -108,6 +108,7 @@ as above. Differences from Linux:
   `claude.exe`. Update it yourself while no session is running.
 - Full program paths are saved in `data/dispatch/.env` (`CLAUDE_BIN`, `TMUX_BIN`, `PYTHON_BIN`). Run `setup.ps1` again after
   changing your Node version.
+- Ports can differ from the defaults: on some PCs Windows reserves 3921 (`listen EACCES`), and the wizard then uses 921.
 - Do not link the same assistant number on a server and a PC: both would act on every command.
 
 ## Using it
@@ -209,6 +210,8 @@ Settings live in `data/dispatch/.env` and `data/gateway/.env`. The wizard create
 | `WAKER_MAX_PER_DAY` | 20 | Maximum automatic wake-ups per project per day. |
 | `WAKER_AUTO_RC` | 0 | `1` = new sessions start with Remote Control on. |
 | `SERVER_PROJECT` | `claude` | Name of the housekeeping project. Leave it empty to turn it off. |
+| `SERVER_ALL_PROJECTS` | 0 | `1` = `@claude` works in `PROJECTS_DIR` itself, so in every project, instead of `server/`. |
+| `SERVER_PERMISSION_MODE` | – | Permission mode for `@claude` only. Use `default` with `SERVER_ALL_PROJECTS=1`. |
 | `WAKER_IDLE_CLOSE` | `claude:30` | Closes idle sessions, e.g. `claude:30,project-a:120`. |
 | `WAKER_RELAY_PERMISSION` | 1 | Forward permission dialogs to chat. |
 | `MAX_PER_HOUR` | 20 (gateway) | Outgoing message limit per project per hour. |

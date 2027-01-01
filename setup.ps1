@@ -5,6 +5,8 @@
 param([string]$Mode = '')
 $R = $PSScriptRoot
 Set-Location $R
+# Node prints UTF-8; PowerShell 5.1 would read it in the old console code page (broken names, paths and QR codes)
+try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false) } catch { }
 $DE = Join-Path $R 'data\dispatch\.env'; $GE = Join-Path $R 'data\gateway\.env'; $AE = Join-Path $R 'data\admin\.env'
 $Utf8 = New-Object Text.UTF8Encoding($false)
 $Startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'wa-claude-assistant.lnk'
@@ -58,13 +60,30 @@ function Get-Pm2Owner($name) {
   $p = node scripts/wizard.mjs pm2-path $name; if (-not $p) { return '' }
   if ($p.StartsWith("$R\", [StringComparison]::OrdinalIgnoreCase)) { 'ours' } else { $p }
 }
+function Test-PortFree($p) {
+  $l = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, $p)
+  try { $l.Start(); $true } catch { $false } finally { $l.Stop() }
+}
+# Hyper-V/WSL/Docker reserve blocks inside the dynamic port range, different ones after each reboot ("listen EACCES").
+# Normally that range starts at 49152, but on some PCs at 1024: then only ports below 1024 are safe (3921 -> 921).
+function Set-SafePort($file, $key, $default, $app) {
+  $p = Get-Kv $file $key; if (-not $p) { $p = $default }; $p = [int]$p
+  $dyn = [int](Get-NetTCPSetting -SettingName Internet -ErrorAction SilentlyContinue).DynamicPortRangeStartPort
+  $risky = $dyn -gt 0 -and $p -ge $dyn
+  $mine = (Get-Pm2Owner $app) -eq 'ours' -and (Get-NetTCPConnection -State Listen -LocalPort $p -ErrorAction SilentlyContinue)
+  if (-not $risky -and ($mine -or (Test-PortFree $p))) { return $p }
+  foreach ($c in ($default - 3000), ($default - 2990), ($default - 2980), ($default + 10000)) {
+    if (Test-PortFree $c) { Set-Kv $file $key $c; Write-Warn "port $p is in use or can be reserved by Windows; using $c for $app"; return $c }
+  }
+  Write-Bad "no free port found for $app, set $key in $file by hand"; return $p
+}
 function Start-App([string[]]$names) {
   foreach ($a in $names) {
     $o = Get-Pm2Owner $a
     if ($o -and $o -ne 'ours') { Write-Bad "pm2 already has '$a' from another program: $o. Left untouched."; return $false }
   }
   foreach ($a in $names) {
-    if (Get-Pm2Owner $a) { pm2.cmd restart $a --update-env | Out-Null } else { pm2.cmd start ecosystem.config.cjs --only $a | Out-Null }
+    if (Get-Pm2Owner $a) { pm2.cmd restart ecosystem.config.cjs --only $a --update-env | Out-Null } else { pm2.cmd start ecosystem.config.cjs --only $a | Out-Null }
     if ($LASTEXITCODE -ne 0) { Write-Bad "could not start $a (pm2 logs $a)"; return $false }
     Write-Ok "$a started"
   }
@@ -79,8 +98,9 @@ function Connect-Number($i) {
     Set-Kv $f PAIR_PHONE ((Read-Answer 'The phone number being linked (international, digits only, e.g. 15551234567)' (Get-Kv $f PAIR_PHONE)) -replace '\D')
   } elseif (Get-Kv $f PAIR_PHONE) { Set-Kv $f PAIR_PHONE '' }
   pm2.cmd restart "wa-$i" --update-env | Out-Null; Start-Sleep 3
-  node scripts/wizard.mjs link $i 300 | Out-Host
-  return ($LASTEXITCODE -eq 0)
+  # straight to the console, not through the pipeline: the QR must be drawn exactly as sent
+  $p = Start-Process node -ArgumentList 'scripts/wizard.mjs', 'link', $i, '300' -NoNewWindow -Wait -PassThru
+  return ($p.ExitCode -eq 0)
 }
 function Test-Junction($i) {
   $l = Get-Item (Join-Path $env:USERPROFILE "wa-$i") -Force -ErrorAction SilentlyContinue
@@ -173,6 +193,10 @@ if (-not (Confirm-Yes "Is Claude Code already logged in (running 'claude' opens 
 Write-Info 'default = ask before edits/commands (forwarded to WhatsApp), acceptEdits = edits allowed, auto = Claude decides'
 $pm = Get-Kv $DE WAKER_PERMISSION_MODE; if (-not $pm) { $pm = 'default' }
 Set-Kv $DE WAKER_PERMISSION_MODE (Read-Answer 'Permission mode' $pm)
+$d = 'y'; if ((Get-Kv $DE SERVER_ALL_PROJECTS) -eq '0') { $d = 'n' }
+if (Confirm-Yes 'Let @claude work in all projects (it asks before every change)?' $d) {
+  Set-Kv $DE SERVER_ALL_PROJECTS 1; if (-not (Get-Kv $DE SERVER_PERMISSION_MODE)) { Set-Kv $DE SERVER_PERMISSION_MODE default }
+} else { Set-Kv $DE SERVER_ALL_PROJECTS 0 }
 
 # ---------- 5. links + start ----------
 Write-Step 'Start the assistant (pm2)'
@@ -183,6 +207,7 @@ foreach ($i in 'dispatch', 'gateway') {
     default { New-Item -ItemType Junction -Path (Join-Path $env:USERPROFILE "wa-$i") -Target (Join-Path $R $i) | Out-Null; Write-Ok "~\wa-$i created" }
   }
 }
+$null = Set-SafePort $DE PORT 3921 'wa-dispatch'
 if (-not (Start-App 'wa-dispatch', 'dispatch-waker')) { exit 1 }
 $apps = @('wa-dispatch', 'dispatch-waker')
 
@@ -199,10 +224,8 @@ while ($true) {
 # ---------- 7. work number ----------
 Write-Step 'Work number for clients (gateway, optional)'
 if (Confirm-Yes 'Set up the work number now?' 'n') {
-  $port = Get-Kv $GE PORT; if (-not $port) { $port = '3917' }
-  $busy = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue
-  if ($busy -and (Get-Pm2Owner 'wa-gateway') -ne 'ours') { Write-Bad "port $port is used by another program (maybe an older wa-gateway). Stop it first, or change PORT in data\gateway\.env." }
-  elseif (Start-App 'wa-gateway') {
+  $null = Set-SafePort $GE PORT 3917 'wa-gateway'
+  if (Start-App 'wa-gateway') {
     $apps += 'wa-gateway'
     if (Connect-Number 'gateway') {
       while (Confirm-Yes 'Add a client contact?') {
@@ -230,6 +253,8 @@ else { [IO.File]::AppendAllText($cm, "`n$tpl", $Utf8); Write-Ok "added the Whats
 Write-Step 'Web admin (optional: one password page in front of the UIs)'
 if (Confirm-Yes 'Set up the web admin?' 'n') {
   New-Item -ItemType Directory -Force 'data\admin' | Out-Null
+  if (-not (Test-Path $AE)) { [IO.File]::WriteAllText($AE, '', $Utf8) }
+  $null = Set-SafePort $AE ADMIN_PORT 3900 'wa-admin'
   if (-not (Get-Kv $AE ADMIN_PASSWORD_HASH) -or (Confirm-Yes 'A password is already set. Change it?' 'n')) { node scripts/wizard.mjs admin-password }
   if (Start-App 'wa-admin') { $apps += 'wa-admin' }
 } elseif ((Get-Pm2Owner 'wa-admin') -eq 'ours') { $apps += 'wa-admin' }
@@ -251,5 +276,5 @@ node dispatch/gw.js send $sp "Setup finished. Try: @$sp hello"
 if ($LASTEXITCODE -eq 0) { Write-Ok 'test message sent to your WhatsApp' } else { Write-Warn 'could not send the test message (pm2 logs wa-dispatch)' }
 Write-Host "`nDone. Send @<project> <what to do> to the assistant number." -ForegroundColor Cyan
 Write-Host "  Watch a session:    psmux attach -t <project>   (detach: Ctrl+B then D)"
-Write-Host "  Web UI:             http://localhost:3921 (assistant), http://localhost:3917 (work)"
+Write-Host "  Web UI:             http://localhost:$(Get-Kv $DE PORT) (assistant), http://localhost:$(Get-Kv $GE PORT) (work)"
 Write-Host "  Check everything:   powershell -ExecutionPolicy Bypass -File setup.ps1 doctor"
